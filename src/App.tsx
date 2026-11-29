@@ -41,6 +41,7 @@ import { Cofre } from './modulos/cofre/Cofre';
 import { Horas } from './modulos/horas/Horas';
 import { Terceirizados } from './modulos/terceirizados/Terceirizados';
 import { Notificacoes } from './modulos/notificacoes/Notificacoes';
+import { AICopilot } from './modulos/ai/AICopilot';
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let syncIniciado = false;
@@ -165,6 +166,7 @@ export default function App() {
                   <Route path="/horas" element={<Horas />} />
                   <Route path="/terceirizados" element={<Terceirizados />} />
                   <Route path="/notificacoes" element={<Notificacoes />} />
+                  <Route path="/ai" element={<AICopilot />} />
                   <Route path="/configuracoes" element={<Configuracoes />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>

@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, CalendarDays, ListChecks, Users, Filter, Wallet, BarChart3, Receipt, Target, FileText,
   FileSignature, ClipboardList, FileBarChart, Image as ImageIcon, Globe, KeyRound, Settings, HeartHandshake,
-  Clock, UserCog, Bell, type LucideIcon
+  Clock, UserCog, Bell, Bot, type LucideIcon
 } from 'lucide-react';
 
 export interface Secao {
@@ -36,7 +36,8 @@ export const SECOES: Secao[] = [
   { rota: '/sites', rotulo: 'Projetos de Site', icone: Globe },
   { rota: '/cofre', rotulo: 'Cofre de Acessos', icone: KeyRound },
   { rota: '/notificacoes', rotulo: 'Notificações', icone: Bell },
-  { rota: '/configuracoes', rotulo: 'Configurações', icone: Settings }
+  { rota: '/ai', rotulo: 'AI Copilot', icone: Bot },
+  { rota: '/configuracoes', rotulo: 'Configurações', icone: Settings },
 ];
 
 export const NAV_CELULAR = ['/', '/agenda', '/funil', '/clientes', '/financeiro'];
