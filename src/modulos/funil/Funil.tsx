@@ -4,6 +4,7 @@ import { Filter, Plus, MessageCircle, User, ChevronRight, Clock, Trash2, ArrowRi
 import { Botao, BotaoIcone, CabecalhoTela, Campo, Card, Chip, Modal, Vazio, AssistenteTexto, useAvisar } from '../../componentes/ui';
 import { data, hoje, moeda, numero, somarDias } from '../../lib/formato';
 import { novoId } from '../../lib/ids';
+import { db } from '../../lib/db';
 import { salvar as salvarRepo } from '../../lib/repo';
 import { supabase } from '../../lib/supabase';
 import type { Lead, LeadInteracao, Evento } from '../../lib/tipos';
@@ -214,6 +215,23 @@ export function Funil() {
   const carregarNuvemLeads = async () => {
     setSincronizando(true);
     try {
+      // 1. Tenta carregar do IndexedDB local primeiro (instantâneo)
+      try {
+        const locaisIndexedDB = await db.leads.toArray();
+        const ativosIndexed = locaisIndexedDB.filter(l => !l.excluido);
+        if (ativosIndexed.length > 0) {
+          setLeads(ativosIndexed);
+          salvarLeadsStorage(ativosIndexed);
+        }
+        const interacoesIndexed = await db.lead_interacoes.toArray();
+        const ativasInteracoes = interacoesIndexed.filter(i => !i.excluido);
+        if (ativasInteracoes.length > 0) {
+          setInteracoes(ativasInteracoes);
+          salvarInteracoesStorage(ativasInteracoes);
+        }
+      } catch {}
+
+      // 2. Busca os dados mais recentes na nuvem (Supabase)
       const { data: leadsCloud, error: errLeads } = await supabase
         .from('leads')
         .select('*')
@@ -224,6 +242,9 @@ export function Funil() {
         const mapeados = leadsCloud as Lead[];
         setLeads(mapeados);
         salvarLeadsStorage(mapeados);
+        try {
+          await db.leads.bulkPut(mapeados);
+        } catch {}
       } else if (!errLeads && leadsCloud && leadsCloud.length === 0) {
         // Se a nuvem está vazia, sincroniza os leads locais para a nuvem
         const locais = carregarLeads();
@@ -233,6 +254,7 @@ export function Funil() {
               ...l,
               id: sanitizarId(l.id)
             });
+            try { await db.leads.put(l); } catch {}
           }
         }
       }
@@ -246,6 +268,9 @@ export function Funil() {
       if (interCloud && !errInter && interCloud.length > 0) {
         setInteracoes(interCloud as LeadInteracao[]);
         salvarInteracoesStorage(interCloud as LeadInteracao[]);
+        try {
+          await db.lead_interacoes.bulkPut(interCloud as LeadInteracao[]);
+        } catch {}
       }
     } catch (err) {
       console.warn('Erro ao carregar leads da nuvem:', err);
@@ -283,11 +308,16 @@ export function Funil() {
     salvarLeadsStorage(lista);
     if (itemModificado) {
       try {
-        const payload = {
+        const payload: Lead = {
           ...itemModificado,
           id: sanitizarId(itemModificado.id),
           cliente_id: sanitizarUuidOuNull(itemModificado.cliente_id)
         };
+        // Salva localmente no Dexie (IndexedDB)
+        try {
+          await db.leads.put(payload);
+        } catch {}
+        // Envia para o Supabase
         const { error } = await supabase.from('leads').upsert(payload);
         if (error) {
           console.error('Erro ao sincronizar lead com Supabase:', error);
@@ -303,11 +333,16 @@ export function Funil() {
     salvarInteracoesStorage(lista);
     if (itemModificado) {
       try {
-        const payload = {
+        const payload: LeadInteracao = {
           ...itemModificado,
           id: sanitizarId(itemModificado.id),
           lead_id: sanitizarId(itemModificado.lead_id)
         };
+        // Salva localmente no Dexie
+        try {
+          await db.lead_interacoes.put(payload);
+        } catch {}
+        // Envia para o Supabase
         const { error } = await supabase.from('lead_interacoes').upsert(payload);
         if (error) {
           console.error('Erro ao sincronizar interacao com Supabase:', error);

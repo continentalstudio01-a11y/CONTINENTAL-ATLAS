@@ -1,7 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   Configuracao, Servico, Pacote, Cliente, ClienteServico, ClienteTrafego, ContaAnuncio,
-  Evento, Tarefa, TarefaModelo, Categoria, Lancamento, Cobranca, Meta, Pendencia, Estado
+  Evento, Tarefa, TarefaModelo, Categoria, Lancamento, Cobranca, Meta, Pendencia, Estado,
+  Lead, LeadInteracao
 } from './tipos';
 
 // Banco local no aparelho (IndexedDB). O Atlas funciona 100% offline a partir daqui;
@@ -21,6 +22,8 @@ export class BancoAtlas extends Dexie {
   lancamentos!: Table<Lancamento, string>;
   cobrancas!: Table<Cobranca, string>;
   metas!: Table<Meta, string>;
+  leads!: Table<Lead, string>;
+  lead_interacoes!: Table<LeadInteracao, string>;
   pendencias!: Table<Pendencia, number>;
   estado!: Table<Estado, string>;
 
@@ -44,6 +47,10 @@ export class BancoAtlas extends Dexie {
       pendencias: '++seq, tabela, registro_id',
       estado: 'chave'
     });
+    this.version(2).stores({
+      leads: 'id, atualizado_em, etapa, cliente_id',
+      lead_interacoes: 'id, atualizado_em, lead_id, data'
+    });
   }
 }
 
@@ -53,7 +60,7 @@ export const db = new BancoAtlas();
 export const TABELAS_SYNC = [
   'configuracoes', 'servicos', 'pacotes', 'clientes', 'cliente_servicos', 'cliente_trafego',
   'contas_anuncio', 'categorias', 'lancamentos', 'cobrancas', 'eventos', 'tarefa_modelos',
-  'tarefas', 'metas'
+  'tarefas', 'metas', 'leads', 'lead_interacoes'
 ] as const;
 export type NomeTabela = (typeof TABELAS_SYNC)[number];
 
