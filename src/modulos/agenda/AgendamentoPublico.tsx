@@ -4,6 +4,7 @@ import { Botao, Campo } from '../../componentes/ui';
 import { salvar } from '../../lib/repo';
 import { novoId } from '../../lib/ids';
 import { data, hoje, somarDias } from '../../lib/formato';
+import { supabase } from '../../lib/supabase';
 import type { Evento } from '../../lib/tipos';
 
 const HORARIOS_DISPONIVEIS = [
@@ -44,10 +45,44 @@ export function AgendamentoPublico() {
       const inicio = `${diaSel}T${horaSel}:00-03:00`;
       const fimHora = String(Number(horaSel.slice(0, 2)) + 1).padStart(2, '0') + horaSel.slice(2);
       const fim = `${diaSel}T${fimHora}:00-03:00`;
+      const agora = new Date().toISOString();
 
-      // 1. Salvar evento na Agenda do Atlas
+      const leadId = novoId();
       const eventoId = novoId();
-      await salvar<Evento>('eventos', {
+
+      // 1. Gravar Lead no Supabase
+      const novoLead = {
+        id: leadId,
+        nome,
+        empresa: empresa || '',
+        telefone,
+        whatsapp: telefone,
+        email: email || '',
+        cidade: '',
+        nicho: 'Geral',
+        origem: 'Agendamento Público',
+        etapa: 'reuniao',
+        valor_estimado: 0,
+        motivo_perda: null,
+        pontuacao: 90,
+        chave_externa: null,
+        dados_externos: {},
+        proximo_contato: diaSel,
+        observacoes: `Agendou reunião para ${data(diaSel)} às ${horaSel} pelo link público. Motivo: ${motivo}`,
+        cliente_id: null,
+        criado_em: agora,
+        atualizado_em: agora,
+        excluido: false
+      };
+
+      try {
+        await supabase.from('leads').insert(novoLead);
+      } catch (errSupabase) {
+        console.warn('Erro ao inserir lead no Supabase:', errSupabase);
+      }
+
+      // 2. Gravar Evento no Supabase
+      const novoEvento = {
         id: eventoId,
         titulo: `Reunião com ${nome} (${empresa || 'Novo Lead'})`,
         tipo: 'reuniao',
@@ -57,43 +92,48 @@ export function AgendamentoPublico() {
         local_link: 'Google Meet / WhatsApp',
         descricao: `Motivo: ${motivo}\nWhatsApp: ${telefone}\nE-mail: ${email}\nEmpresa: ${empresa}`,
         cliente_id: null,
-        lead_id: null,
+        lead_id: leadId,
         recorrencia: 'nenhuma',
         lembretes: [15, 60],
         automatico: false,
-        origem_tabela: null,
-        origem_id: null,
+        origem_tabela: 'leads',
+        origem_id: leadId,
         google_event_id: null,
-        sync_pendente: true
-      });
+        sync_pendente: false,
+        criado_em: agora,
+        atualizado_em: agora,
+        excluido: false
+      };
 
-      // 2. Salvar lead no Funil de Vendas do Atlas
       try {
-        const leads = JSON.parse(localStorage.getItem('atlas_leads') || '[]');
-        const novoLead = {
+        await supabase.from('eventos').insert(novoEvento);
+      } catch (errSupabase) {
+        console.warn('Erro ao inserir evento no Supabase:', errSupabase);
+      }
+
+      // 3. Gravar na tabela agendamentos do Supabase
+      try {
+        await supabase.from('agendamentos').insert({
           id: novoId(),
           nome,
-          empresa,
-          telefone,
-          whatsapp: telefone,
           email,
-          cidade: '',
-          nicho: 'Geral',
-          origem: 'Agendamento Público',
-          etapa: 'reuniao',
-          valor_estimado: 0,
-          motivo_perda: null,
-          pontuacao: 90,
-          chave_externa: null,
-          dados_externos: {},
-          proximo_contato: diaSel,
-          observacoes: `Agendou reunião para ${data(diaSel)} às ${horaSel} pelo link público. Motivo: ${motivo}`,
-          cliente_id: null,
-          criado_em: new Date().toISOString(),
-          atualizado_em: new Date().toISOString(),
+          telefone,
+          inicio,
+          fim,
+          evento_id: eventoId,
+          lead_id: leadId,
+          status: 'confirmado',
+          criado_em: agora,
+          atualizado_em: agora,
           excluido: false
-        };
-        localStorage.setItem('atlas_leads', JSON.stringify([novoLead, ...leads]));
+        });
+      } catch {}
+
+      // 4. Salvar localmente caso esteja no mesmo navegador/dispositivo
+      try {
+        await salvar<Evento>('eventos', novoEvento as any);
+        const leadsLocais = JSON.parse(localStorage.getItem('atlas_leads') || '[]');
+        localStorage.setItem('atlas_leads', JSON.stringify([novoLead, ...leadsLocais]));
       } catch {}
 
       setSucesso(true);
@@ -118,64 +158,101 @@ export function AgendamentoPublico() {
             <p><strong>{motivo}</strong></p>
             <p className="pequeno secundario" style={{ marginTop: 8 }}>Local:</p>
             <p>Online via <strong>Google Meet / WhatsApp</strong></p>
+            <p className="pequeno secundario" style={{ marginTop: 8 }}>WhatsApp de confirmação:</p>
+            <p><strong>{telefone}</strong></p>
           </div>
-          <p className="pequeno secundario">
-            Nossa equipe da <strong>Continental MKT</strong> entrará em contato pelo seu WhatsApp (<strong>{telefone}</strong>) para enviar o link da sala.
+          <p className="secundario" style={{ fontSize: 14, lineHeight: 1.5, marginBottom: 20 }}>
+            Nossa equipe técnica da <strong>Continental MKT</strong> entrará em contato com você via WhatsApp minutos antes do horário para enviar o link da sala.
           </p>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 12, background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid var(--borda)' }}>
+            <Sparkles size={16} className="destaque" />
+            <span style={{ fontSize: 13, color: 'var(--texto-suave)' }}>Continental MKT • Assessoria Estratégica</span>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div style={{ minHeight: '100vh', padding: '36px 16px', maxWidth: 660, margin: '0 auto' }}>
-      <div style={{ textAlign: 'center', marginBottom: 28 }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 18px', borderRadius: 999, background: 'var(--vidro-pilula)', border: '1px solid var(--vidro-borda)', marginBottom: 16 }}>
-          <Sparkles size={18} className="destaque" />
-          <span style={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.02em' }}>Continental MKT</span>
+    <div style={{ minHeight: '100vh', padding: '40px 20px', maxWidth: 640, margin: '0 auto' }}>
+      {/* Topo com Logo e Boas-Vindas */}
+      <div style={{ textAlign: 'center', marginBottom: 32 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 14px', borderRadius: 20, background: 'rgba(230, 57, 70, 0.1)', border: '1px solid rgba(230, 57, 70, 0.3)', marginBottom: 16 }}>
+          <Sparkles size={14} style={{ color: 'var(--marca)' }} />
+          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1.2, textTransform: 'uppercase', color: 'var(--marca)' }}>
+            Continental MKT
+          </span>
         </div>
-        <h1 style={{ fontSize: 26, fontWeight: 500, letterSpacing: '-0.03em', marginBottom: 8 }}>
+        <h1 style={{ fontSize: 28, fontWeight: 800, margin: '0 0 8px', letterSpacing: -0.5 }}>
           Agende sua Reunião Estratégica
         </h1>
-        <p className="secundario" style={{ fontSize: 15 }}>
-          Escolha o melhor dia e horário na nossa agenda para conversarmos sobre o crescimento do seu negócio.
+        <p className="secundario" style={{ fontSize: 15, margin: 0 }}>
+          Escolha o melhor dia e horário na agenda oficial da nossa diretoria.
         </p>
       </div>
 
-      <form onSubmit={agendar} className="coluna" style={{ gap: 18 }}>
-        {/* Escolha do Dia */}
-        <div className="vidro-painel" style={{ padding: '20px', borderRadius: 20 }}>
-          <label style={{ display: 'block', fontWeight: 500, marginBottom: 12 }}>
-            1. Selecione o Dia da Reunião
+      <form onSubmit={agendar} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        {/* Motivo do Agendamento */}
+        <div className="vidro-painel" style={{ padding: '20px', borderRadius: 18 }}>
+          <label style={{ fontSize: 15, fontWeight: 700, display: 'block', marginBottom: 12 }}>
+            1. Qual o assunto principal da nossa reunião?
           </label>
-          <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 6 }}>
-            {diasOpcoes.map(dia => {
-              const selecionado = diaSel === dia;
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {MOTIVOS.map(m => (
+              <label
+                key={m}
+                onClick={() => setMotivo(m)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  border: motivo === m ? '1px solid var(--marca)' : '1px solid var(--borda)',
+                  background: motivo === m ? 'rgba(230, 57, 70, 0.1)' : 'rgba(255,255,255,0.02)',
+                  cursor: 'pointer',
+                  fontWeight: motivo === m ? 600 : 400
+                }}
+              >
+                <input type="radio" checked={motivo === m} onChange={() => setMotivo(m)} />
+                <span>{m}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {/* Escolha do Dia */}
+        <div className="vidro-painel" style={{ padding: '20px', borderRadius: 18 }}>
+          <div className="linha" style={{ gap: 8, marginBottom: 12 }}>
+            <Calendar size={18} className="destaque" />
+            <label style={{ fontSize: 15, fontWeight: 700 }}>2. Selecione a data:</label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10 }}>
+            {diasOpcoes.map(d => {
+              const diaObj = new Date(d + 'T12:00:00');
+              const diaSemana = diaObj.toLocaleDateString('pt-BR', { weekday: 'short' });
+              const isWeekend = diaObj.getDay() === 0 || diaObj.getDay() === 6;
+              if (isWeekend) return null;
+
+              const sel = diaSel === d;
               return (
                 <button
-                  key={dia}
                   type="button"
-                  onClick={() => setDiaSel(dia)}
+                  key={d}
+                  onClick={() => setDiaSel(d)}
                   style={{
-                    flex: '0 0 88px',
-                    padding: '12px 8px',
-                    borderRadius: 14,
-                    textAlign: 'center',
+                    padding: '12px 10px',
+                    borderRadius: 12,
+                    border: sel ? '1px solid var(--marca)' : '1px solid var(--borda)',
+                    background: sel ? 'rgba(230, 57, 70, 0.15)' : 'rgba(255,255,255,0.02)',
+                    color: sel ? 'var(--marca)' : 'inherit',
                     cursor: 'pointer',
-                    border: selecionado ? '2px solid var(--destaque)' : '1px solid var(--vidro-borda)',
-                    background: selecionado ? 'var(--destaque)' : 'var(--vidro-painel-a)',
-                    color: selecionado ? '#fff' : 'inherit'
+                    textAlign: 'center',
+                    transition: 'all 0.15s'
                   }}
                 >
-                  <p className="pequeno" style={{ opacity: selecionado ? 1 : 0.8 }}>
-                    {new Intl.DateTimeFormat('pt-BR', { weekday: 'short' }).format(new Date(`${dia}T12:00:00Z`)).toUpperCase()}
-                  </p>
-                  <p style={{ fontSize: 18, fontWeight: 600, margin: '2px 0' }}>
-                    {dia.slice(8, 10)}
-                  </p>
-                  <p className="pequeno" style={{ opacity: selecionado ? 1 : 0.8 }}>
-                    {new Intl.DateTimeFormat('pt-BR', { month: 'short' }).format(new Date(`${dia}T12:00:00Z`))}
-                  </p>
+                  <div style={{ fontSize: 12, textTransform: 'uppercase', opacity: 0.7 }}>{diaSemana}</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>{data(d)}</div>
                 </button>
               );
             })}
@@ -183,78 +260,93 @@ export function AgendamentoPublico() {
         </div>
 
         {/* Escolha do Horário */}
-        <div className="vidro-painel" style={{ padding: '20px', borderRadius: 20 }}>
-          <label style={{ display: 'block', fontWeight: 500, marginBottom: 12 }}>
-            2. Selecione o Horário Disponível (Horário de Brasília)
-          </label>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {HORARIOS_DISPONIVEIS.map(hora => {
-              const selecionado = horaSel === hora;
+        <div className="vidro-painel" style={{ padding: '20px', borderRadius: 18 }}>
+          <div className="linha" style={{ gap: 8, marginBottom: 12 }}>
+            <Clock size={18} className="destaque" />
+            <label style={{ fontSize: 15, fontWeight: 700 }}>3. Selecione o melhor horário:</label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))', gap: 8 }}>
+            {HORARIOS_DISPONIVEIS.map(h => {
+              const sel = horaSel === h;
               return (
                 <button
-                  key={hora}
                   type="button"
-                  onClick={() => setHoraSel(hora)}
+                  key={h}
+                  onClick={() => setHoraSel(h)}
                   style={{
-                    padding: '10px 18px',
-                    borderRadius: 12,
-                    fontSize: 15,
-                    fontWeight: 500,
+                    padding: '10px 8px',
+                    borderRadius: 10,
+                    border: sel ? '1px solid var(--marca)' : '1px solid var(--borda)',
+                    background: sel ? 'rgba(230, 57, 70, 0.15)' : 'rgba(255,255,255,0.02)',
+                    color: sel ? 'var(--marca)' : 'inherit',
+                    fontWeight: 700,
                     cursor: 'pointer',
-                    border: selecionado ? '2px solid var(--destaque)' : '1px solid var(--vidro-borda)',
-                    background: selecionado ? 'var(--destaque)' : 'var(--vidro-painel-a)',
-                    color: selecionado ? '#fff' : 'inherit'
+                    fontSize: 14
                   }}
                 >
-                  <Clock size={13} style={{ marginRight: 6, display: 'inline', verticalAlign: 'middle' }} />
-                  {hora}
+                  {h}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Dados do Participante */}
-        <div className="vidro-painel" style={{ padding: '20px', borderRadius: 20 }}>
-          <label style={{ display: 'block', fontWeight: 500, marginBottom: 14 }}>
-            3. Seus Dados de Contato
-          </label>
-          <div className="coluna" style={{ gap: 12 }}>
-            <Campo rotulo="Seu Nome Completo *">
-              <input className="entrada" required placeholder="Como podemos te chamar?" value={nome} onChange={e => setNome(e.target.value)} />
+        {/* Dados do Cliente / Lead */}
+        <div className="vidro-painel" style={{ padding: '20px', borderRadius: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <label style={{ fontSize: 15, fontWeight: 700 }}>4. Seus dados de contato:</label>
+
+          <Campo rotulo="Seu Nome Completo *">
+            <input
+              className="entrada"
+              required
+              value={nome}
+              onChange={e => setNome(e.target.value)}
+              placeholder="Ex: Dra. Mariana Costa"
+            />
+          </Campo>
+
+          <Campo rotulo="Nome da sua Empresa ou Clínica">
+            <input
+              className="entrada"
+              value={empresa}
+              onChange={e => setEmpresa(e.target.value)}
+              placeholder="Ex: Clínica Mariana Odonto"
+            />
+          </Campo>
+
+          <div className="grade grade-2">
+            <Campo rotulo="WhatsApp para Contato *">
+              <input
+                className="entrada"
+                type="tel"
+                required
+                value={telefone}
+                onChange={e => setTelefone(e.target.value)}
+                placeholder="(00) 00000-0000"
+              />
             </Campo>
 
-            <div className="grade grade-2">
-              <Campo rotulo="Seu WhatsApp com DDD *">
-                <input className="entrada" required placeholder="(99) 99999-9999" value={telefone} onChange={e => setTelefone(e.target.value)} />
-              </Campo>
-              <Campo rotulo="Seu E-mail">
-                <input className="entrada" type="email" placeholder="nome@empresa.com" value={email} onChange={e => setEmail(e.target.value)} />
-              </Campo>
-            </div>
-
-            <div className="grade grade-2">
-              <Campo rotulo="Nome da sua Empresa / Negócio">
-                <input className="entrada" placeholder="Ex: Pizzaria Bella, Clínica Vida..." value={empresa} onChange={e => setEmpresa(e.target.value)} />
-              </Campo>
-              <Campo rotulo="Qual é o objetivo principal da reunião?">
-                <select className="entrada" value={motivo} onChange={e => setMotivo(e.target.value)}>
-                  {MOTIVOS.map(m => <option key={m} value={m}>{m}</option>)}
-                </select>
-              </Campo>
-            </div>
+            <Campo rotulo="Seu Melhor E-mail">
+              <input
+                className="entrada"
+                type="email"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                placeholder="nome@empresa.com.br"
+              />
+            </Campo>
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={enviando}
-          className="btn btn-primario"
-          style={{ width: '100%', padding: '18px', fontSize: 17, justifyContent: 'center' }}
+        <Botao
+          variante="primario"
+          tipo="submit"
+          carregando={enviando}
+          icone={Send}
+          estilo={{ width: '100%', padding: '16px', fontSize: 16, fontWeight: 700, borderRadius: 14 }}
         >
-          <Send size={18} />
-          {enviando ? 'Confirmando Agendamento...' : `Confirmar Reunião para ${data(diaSel)} às ${horaSel}`}
-        </button>
+          {enviando ? 'Confirmando Agendamento...' : 'Confirmar Meu Agendamento'}
+        </Botao>
       </form>
     </div>
   );

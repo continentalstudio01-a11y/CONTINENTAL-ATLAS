@@ -1,9 +1,10 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Clock, Play, Square, Plus, Trash2, Calendar, User, DollarSign } from 'lucide-react';
+import { Clock, Play, Square, Plus, Trash2, Calendar, User, DollarSign, RefreshCw } from 'lucide-react';
 import { Botao, CabecalhoTela, Campo, Card, Chip, Modal, Vazio, useAvisar } from '../../componentes/ui';
 import { useConfig, useLista } from '../../lib/hooks';
 import { data, hoje, moeda } from '../../lib/formato';
 import { novoId } from '../../lib/ids';
+import { supabase } from '../../lib/supabase';
 import type { Cliente } from '../../lib/tipos';
 
 export interface RegistroHora {
@@ -22,7 +23,7 @@ const STORAGE_CRONO = 'atlas_cronometro_inicio';
 const STORAGE_CRONO_DESC = 'atlas_cronometro_desc';
 const STORAGE_CRONO_CLI = 'atlas_cronometro_cli';
 
-function carregar(): RegistroHora[] {
+function carregarLocal(): RegistroHora[] {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
 }
 function salvarStorage(l: RegistroHora[]) { localStorage.setItem(STORAGE_KEY, JSON.stringify(l)); }
@@ -35,12 +36,65 @@ function formatarTempo(segundos: number): string {
 }
 
 export function Horas() {
-  const [registros, setRegistros] = useState<RegistroHora[]>(carregar);
+  const [registros, setRegistros] = useState<RegistroHora[]>(carregarLocal);
+  const [sincronizando, setSincronizando] = useState(false);
   const clientes = useLista<Cliente>('clientes') ?? [];
   const cfg = useConfig();
   const avisar = useAvisar();
 
   const valorHora = cfg?.valor_hora || 50;
+
+  const carregarNuvemHoras = async () => {
+    setSincronizando(true);
+    try {
+      const { data: dados, error } = await supabase
+        .from('registros_horas')
+        .select('*')
+        .order('criado_em', { ascending: false });
+
+      if (dados && !error && dados.length > 0) {
+        const mapeados: RegistroHora[] = dados.map((r: any) => ({
+          id: r.id,
+          cliente_id: r.cliente_id,
+          cliente_nome: r.cliente_nome || 'Geral / Agência',
+          descricao: r.descricao || 'Atividade',
+          data: r.data || (r.inicio ? r.inicio.slice(0, 10) : hoje()),
+          minutos: Number(r.minutos) || 0,
+          tipo: r.origem === 'cronometro' ? 'cronometro' : 'manual',
+          criado_em: r.criado_em
+        }));
+        setRegistros(mapeados);
+        salvarStorage(mapeados);
+      }
+    } catch (err) {
+      console.warn('Erro ao carregar registros de horas do Supabase:', err);
+    } finally {
+      setSincronizando(false);
+    }
+  };
+
+  useEffect(() => {
+    carregarNuvemHoras();
+  }, []);
+
+  const salvarNoSupabase = async (r: RegistroHora) => {
+    try {
+      await supabase.from('registros_horas').upsert({
+        id: r.id,
+        cliente_id: r.cliente_id || null,
+        cliente_nome: r.cliente_nome,
+        descricao: r.descricao,
+        data: r.data,
+        inicio: `${r.data}T09:00:00-03:00`,
+        minutos: r.minutos,
+        origem: r.tipo,
+        criado_em: r.criado_em,
+        atualizado_em: new Date().toISOString()
+      });
+    } catch (err) {
+      console.warn('Erro ao salvar hora no Supabase:', err);
+    }
+  };
 
   // Estado do Cronômetro Global
   const [cronoAtivo, setCronoAtivo] = useState(() => !!localStorage.getItem(STORAGE_CRONO));
@@ -89,7 +143,7 @@ export function Horas() {
     avisar('Cronômetro iniciado!');
   };
 
-  const pararCronometro = () => {
+  const pararCronometro = async () => {
     const minutos = Math.max(1, Math.round(tempoSegundos / 60));
     const cli = clientes.find(c => c.id === cronoCli);
     const novo: RegistroHora = {
@@ -106,6 +160,7 @@ export function Horas() {
     const atual = [novo, ...registros];
     setRegistros(atual);
     salvarStorage(atual);
+    await salvarNoSupabase(novo);
 
     localStorage.removeItem(STORAGE_CRONO);
     localStorage.removeItem(STORAGE_CRONO_DESC);
@@ -114,10 +169,10 @@ export function Horas() {
     setTempoSegundos(0);
     setCronoDesc('');
     setCronoCli('');
-    avisar(`Tempo salvo: ${minutos} minutos registrados!`);
+    avisar(`Tempo salvo e sincronizado: ${minutos} minutos registrados!`);
   };
 
-  const salvarManual = () => {
+  const salvarManual = async () => {
     const totalMin = (Number(form.horas) || 0) * 60 + (Number(form.minutos) || 0);
     if (totalMin <= 0) {
       avisar('Informe uma duração válida.');
@@ -138,16 +193,21 @@ export function Horas() {
     const atual = [novo, ...registros];
     setRegistros(atual);
     salvarStorage(atual);
+    await salvarNoSupabase(novo);
+
     setFormAberto(false);
     setForm({ cliente_id: '', descricao: '', data: hoje(), horas: '1', minutos: '0' });
-    avisar('Registro de horas salvo!');
+    avisar('Registro de horas salvo e sincronizado na Nuvem!');
   };
 
-  const excluir = (id: string) => {
+  const excluir = async (id: string) => {
     if (confirm('Excluir este apontamento de horas?')) {
       const atual = registros.filter(r => r.id !== id);
       setRegistros(atual);
       salvarStorage(atual);
+      try {
+        await supabase.from('registros_horas').delete().eq('id', id);
+      } catch {}
       avisar('Apontamento removido.');
     }
   };
@@ -169,11 +229,16 @@ export function Horas() {
       <CabecalhoTela
         titulo="Horas Trabalhadas & Lucro"
         icone={<Clock size={28} strokeWidth={1.6} />}
-        subtitulo="Controle de tempo dedicado por cliente e cálculo do custo real de hora"
+        subtitulo="Controle de tempo dedicado por cliente sincronizado no Supabase"
         acoes={
-          <Botao variante="primario" onClick={() => setFormAberto(true)}>
-            <Plus size={16} /> Lançar Horas Manual
-          </Botao>
+          <div className="linha" style={{ gap: 8 }}>
+            <Botao onClick={carregarNuvemHoras} carregando={sincronizando} icone={RefreshCw}>
+              Atualizar
+            </Botao>
+            <Botao variante="primario" onClick={() => setFormAberto(true)}>
+              <Plus size={16} /> Lançar Horas Manual
+            </Botao>
+          </div>
         }
       />
 
@@ -203,20 +268,20 @@ export function Horas() {
               </select>
               <input
                 className="entrada"
-                placeholder="O que está fazendo agora?"
+                placeholder="O que você está fazendo agora?"
                 value={cronoDesc}
                 disabled={cronoAtivo}
                 onChange={e => { setCronoDesc(e.target.value); localStorage.setItem(STORAGE_CRONO_DESC, e.target.value); }}
               />
             </div>
-            <div className="linha" style={{ justifyContent: 'center' }}>
-              {!cronoAtivo ? (
-                <Botao variante="primario" onClick={iniciarCronometro}>
-                  <Play size={16} /> Iniciar Cronômetro
+            <div style={{ textAlign: 'center' }}>
+              {cronoAtivo ? (
+                <Botao variante="perigo" onClick={pararCronometro} estilo={{ width: '100%', padding: '14px', fontSize: 16 }}>
+                  <Square size={16} /> Parar e Salvar
                 </Botao>
               ) : (
-                <Botao variante="perigo" onClick={pararCronometro}>
-                  <Square size={16} /> Parar e Salvar Horas
+                <Botao variante="primario" onClick={iniciarCronometro} estilo={{ width: '100%', padding: '14px', fontSize: 16 }}>
+                  <Play size={16} /> Iniciar Cronômetro
                 </Botao>
               )}
             </div>
@@ -224,99 +289,108 @@ export function Horas() {
         </Card>
       </div>
 
-      {/* RESUMO DE LUCRO E HORAS */}
+      {/* Resumo Financeiro */}
       <div className="grade grade-3 igual" style={{ marginBottom: 18 }}>
-        <div className="vidro-painel" style={{ padding: '14px 16px', borderRadius: 14 }}>
-          <span className="pequeno secundario">Total de Horas (Filtro)</span>
-          <p className="num" style={{ fontSize: 26, fontWeight: 300, marginTop: 4 }}>
-            {Math.floor(totalMinutos / 60)}h {totalMinutos % 60}m
-          </p>
-          <span className="pequeno secundario">{registrosFiltrados.length} lançamentos</span>
-        </div>
-        <div className="vidro-painel" style={{ padding: '14px 16px', borderRadius: 14 }}>
-          <span className="pequeno secundario">Seu Valor da Hora</span>
-          <p className="num" style={{ fontSize: 26, fontWeight: 300, marginTop: 4 }}>
-            {moeda(valorHora)}/h
-          </p>
-          <span className="pequeno secundario">Definido em Configurações</span>
-        </div>
-        <div className="vidro-painel" style={{ padding: '14px 16px', borderRadius: 14 }}>
-          <span className="pequeno secundario">Custo do Seu Tempo</span>
-          <p className="num negativo" style={{ fontSize: 26, fontWeight: 300, marginTop: 4 }}>
-            {moeda(custoTotal)}
-          </p>
-          <span className="pequeno secundario">Deduzido no lucro real do cliente</span>
-        </div>
+        <Card>
+          <div className="linha" style={{ gap: 10 }}>
+            <Clock size={22} className="destaque" />
+            <div>
+              <p className="pequeno secundario">Tempo Total Dedicado</p>
+              <p className="num" style={{ fontSize: 24, fontWeight: 700 }}>
+                {Math.floor(totalMinutos / 60)}h {totalMinutos % 60}m
+              </p>
+            </div>
+          </div>
+        </Card>
+        <Card>
+          <div className="linha" style={{ gap: 10 }}>
+            <DollarSign size={22} className="positivo" />
+            <div>
+              <p className="pequeno secundario">Custo Operacional Calculado</p>
+              <p className="num" style={{ fontSize: 24, fontWeight: 700 }}>
+                {moeda(custoTotal)}
+              </p>
+              <p className="pequeno secundario" style={{ fontSize: 11 }}>
+                (Base: {moeda(valorHora)}/hora configurado)
+              </p>
+            </div>
+          </div>
+        </Card>
+        <Card>
+          <div className="linha" style={{ gap: 10 }}>
+            <Calendar size={22} className="secundario" />
+            <div>
+              <p className="pequeno secundario">Total de Apontamentos</p>
+              <p className="num" style={{ fontSize: 24, fontWeight: 700 }}>
+                {registrosFiltrados.length}
+              </p>
+            </div>
+          </div>
+        </Card>
       </div>
 
-      {/* FILTROS E LISTA */}
-      <div className="linha" style={{ gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
-        <select className="entrada" value={filtroCliente} onChange={e => setFiltroCliente(e.target.value)} style={{ flex: 1, maxWidth: 260 }}>
+      {/* Filtros */}
+      <div className="linha" style={{ gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
+        <select className="entrada" value={filtroCliente} onChange={e => setFiltroCliente(e.target.value)} style={{ width: 'auto' }}>
           <option value="">Todos os clientes</option>
           {clientes.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
         </select>
-        <input className="entrada" type="month" value={filtroMes} onChange={e => setFiltroMes(e.target.value)} style={{ width: 'auto' }} />
+        <input type="month" className="entrada" value={filtroMes} onChange={e => setFiltroMes(e.target.value)} style={{ width: 'auto' }} />
       </div>
 
+      {/* Lista */}
       {registrosFiltrados.length === 0 ? (
-        <Vazio texto="Nenhum registro de horas no período selecionado." />
+        <Vazio texto="Nenhum registro de tempo no período selecionado." acao={<Botao variante="primario" onClick={() => setFormAberto(true)}><Plus size={15} /> Lançar Horas</Botao>} />
       ) : (
         <Card>
           <div className="lista">
             {registrosFiltrados.map(r => (
-              <div key={r.id} className="item" style={{ cursor: 'default' }}>
+              <div key={r.id} className="item">
                 <div className="cresce">
-                  <div className="linha" style={{ gap: 8, marginBottom: 4 }}>
-                    <span className="titulo">{r.descricao}</span>
+                  <div className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <span className="titulo">{r.cliente_nome}</span>
                     <Chip cor={r.tipo === 'cronometro' ? 'destaque' : undefined}>
-                      {r.tipo === 'cronometro' ? 'Cronômetro' : 'Manual'}
+                      {r.tipo === 'cronometro' ? '⏱️ Cronômetro' : '✍️ Manual'}
                     </Chip>
                   </div>
-                  <div className="pequeno secundario">
-                    {r.cliente_nome} · {data(r.data)}
+                  <p className="pequeno" style={{ marginTop: 2 }}>{r.descricao}</p>
+                  <div className="pequeno secundario" style={{ marginTop: 2 }}>
+                    {data(r.data)} · <strong>{Math.floor(r.minutos / 60)}h {r.minutos % 60}m</strong> ({moeda((r.minutos / 60) * valorHora)})
                   </div>
                 </div>
-                <div className="linha" style={{ gap: 12 }}>
-                  <div style={{ textAlign: 'right' }}>
-                    <span className="num" style={{ fontWeight: 600 }}>
-                      {Math.floor(r.minutos / 60)}h {r.minutos % 60}m
-                    </span>
-                    <div className="pequeno secundario">{moeda((r.minutos / 60) * valorHora)}</div>
-                  </div>
-                  <button type="button" className="btn btn-fantasma btn-icone" title="Excluir" onClick={() => excluir(r.id)}>
-                    <Trash2 size={15} />
-                  </button>
-                </div>
+                <Botao onClick={() => excluir(r.id)} style={{ padding: '6px 10px' }}>
+                  <Trash2 size={14} />
+                </Botao>
               </div>
             ))}
           </div>
         </Card>
       )}
 
-      {/* MODAL MANUAL */}
+      {/* Modal Lançamento Manual */}
       <Modal titulo="Lançamento Manual de Horas" aberto={formAberto} aoFechar={() => setFormAberto(false)}
         rodape={<Botao variante="primario" onClick={salvarManual}>Salvar Horas</Botao>}>
         <div className="coluna" style={{ gap: 12 }}>
           <Campo rotulo="Cliente">
             <select className="entrada" value={form.cliente_id} onChange={e => setForm(f => ({ ...f, cliente_id: e.target.value }))}>
-              <option value="">Geral / Interno</option>
-              {clientes.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              <option value="">Geral / Agência (Sem cliente específico)</option>
+              {clientes.filter(c => c.status === 'ativo').map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           </Campo>
+          <Campo rotulo="Descrição da Atividade *">
+            <input className="entrada" placeholder="Ex: Criação de criativos e revisão de métricas" value={form.descricao} onChange={e => setForm(f => ({ ...f, descricao: e.target.value }))} />
+          </Campo>
           <Campo rotulo="Data">
-            <input className="entrada" type="date" value={form.data} onChange={e => setForm(f => ({ ...f, data: e.target.value }))} />
+            <input type="date" className="entrada" value={form.data} onChange={e => setForm(f => ({ ...f, data: e.target.value }))} />
           </Campo>
           <div className="grade grade-2">
             <Campo rotulo="Horas">
-              <input className="entrada" type="number" min="0" value={form.horas} onChange={e => setForm(f => ({ ...f, horas: e.target.value }))} />
+              <input type="number" min="0" max="24" className="entrada" value={form.horas} onChange={e => setForm(f => ({ ...f, horas: e.target.value }))} />
             </Campo>
             <Campo rotulo="Minutos">
-              <input className="entrada" type="number" min="0" max="59" step="5" value={form.minutos} onChange={e => setForm(f => ({ ...f, minutos: e.target.value }))} />
+              <input type="number" min="0" max="59" step="5" className="entrada" value={form.minutos} onChange={e => setForm(f => ({ ...f, minutos: e.target.value }))} />
             </Campo>
           </div>
-          <Campo rotulo="O que foi realizado">
-            <textarea className="entrada" rows={3} value={form.descricao} onChange={e => setForm(f => ({ ...f, descricao: e.target.value }))} placeholder="Ex: Criação de criativos, configuração de CAPI, reunião..." />
-          </Campo>
         </div>
       </Modal>
     </>

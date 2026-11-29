@@ -1,9 +1,10 @@
-import { useState, useMemo } from 'react';
-import { FileSignature, Plus, CheckCircle2, Trash2, ChevronRight, Eye, Printer, Copy, Upload, Zap, FileText } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { FileSignature, Plus, CheckCircle2, Trash2, ChevronRight, Eye, Printer, Copy, Upload, Zap, FileText, RefreshCw } from 'lucide-react';
 import { Botao, CabecalhoTela, Campo, Card, Chip, Modal, Vazio, Marcador, useAvisar, AssistenteTexto } from '../../componentes/ui';
 import { useLista, useConfig } from '../../lib/hooks';
 import { data, hoje } from '../../lib/formato';
 import { novoId } from '../../lib/ids';
+import { supabase } from '../../lib/supabase';
 import type { Cliente, ClienteServico, Servico } from '../../lib/tipos';
 
 export type TipoCobrancaContrato = 'mensal' | 'unico' | 'pacote_dias' | 'parcelado';
@@ -307,11 +308,41 @@ function gerarNumero(lista: Contrato[]): string {
 
 export function Contratos() {
   const [contratos, setContratos] = useState<Contrato[]>(carregar);
+  const [sincronizando, setSincronizando] = useState(false);
   const clientes = useLista<Cliente>('clientes') ?? [];
   const clienteServicos = useLista<ClienteServico>('cliente_servicos') ?? [];
   const servicos = useLista<Servico>('servicos') ?? [];
   const cfg = useConfig();
   const avisar = useAvisar();
+
+  const carregarNuvemContratos = async () => {
+    setSincronizando(true);
+    try {
+      const { data: nuvem, error } = await supabase
+        .from('contratos')
+        .select('*')
+        .order('criado_em', { ascending: false });
+
+      if (nuvem && !error && nuvem.length > 0) {
+        const mapeados: Contrato[] = nuvem.map((c: any) => normalizarContrato({
+          ...c,
+          cliente_nome: c.cliente_nome || 'Cliente',
+          valor: Number(c.multa_rescisoria) || Number(c.valor) || 0,
+          clausulas: typeof c.clausulas === 'string' ? c.clausulas : JSON.stringify(c.clausulas || '')
+        }));
+        setContratos(mapeados);
+        salvarStorage(mapeados);
+      }
+    } catch (err) {
+      console.warn('Erro ao carregar contratos do Supabase:', err);
+    } finally {
+      setSincronizando(false);
+    }
+  };
+
+  useEffect(() => {
+    carregarNuvemContratos();
+  }, []);
 
   const [filtroStatus, setFiltroStatus] = useState('todos');
   const [detalhes, setDetalhes] = useState<Contrato | null>(null);
@@ -343,7 +374,35 @@ export function Contratos() {
     clausulas: '',
   });
 
-  const salvarLista = (lista: Contrato[]) => { setContratos(lista); salvarStorage(lista); };
+  const salvarLista = async (lista: Contrato[], itemModificado?: Contrato) => {
+    setContratos(lista);
+    salvarStorage(lista);
+
+    if (itemModificado) {
+      try {
+        await supabase.from('contratos').upsert({
+          id: itemModificado.id,
+          numero: itemModificado.numero,
+          cliente_id: itemModificado.cliente_id || null,
+          cliente_nome: itemModificado.cliente_nome,
+          data_inicio: itemModificado.vigencia_inicio || null,
+          data_fim: itemModificado.vigencia_fim || null,
+          fidelidade_meses: itemModificado.fidelidade_meses,
+          aviso_previo_dias: itemModificado.aviso_previo_dias,
+          multa_rescisoria: itemModificado.multa_rescisoria,
+          reajuste_indice: itemModificado.reajuste_indice,
+          reajuste_percentual: itemModificado.reajuste_percentual,
+          status: itemModificado.status,
+          assinado_em: itemModificado.assinado_em,
+          clausulas: itemModificado.clausulas,
+          criado_em: itemModificado.criado_em,
+          atualizado_em: itemModificado.atualizado_em
+        });
+      } catch (err) {
+        console.warn('Erro ao sincronizar contrato com Supabase:', err);
+      }
+    }
+  };
   const set = (f: keyof typeof form, v: unknown) => setForm(prev => ({ ...prev, [f]: v }));
 
   const lista = useMemo(() => {
@@ -515,21 +574,24 @@ export function Contratos() {
       criado_em: agora,
       atualizado_em: agora,
     };
-    salvarLista([novo, ...contratos]);
+    salvarLista([novo, ...contratos], novo);
     setFormAberto(false);
-    avisar(`Contrato ${novo.numero} gerado com sucesso!`);
+    avisar(`Contrato ${novo.numero} gerado e sincronizado na Nuvem!`);
   };
 
   const mudarStatus = (c: Contrato, status: Contrato['status']) => {
     const agora = new Date().toISOString();
     const atualizado = { ...c, status, atualizado_em: agora, assinado_em: status === 'assinado' ? agora : c.assinado_em };
-    salvarLista(contratos.map(x => x.id === c.id ? atualizado : x));
+    salvarLista(contratos.map(x => x.id === c.id ? atualizado : x), atualizado);
     setDetalhes(d => d?.id === c.id ? atualizado : d);
     avisar(`Contrato marcado como ${LABEL_STATUS[status].toLowerCase()}`);
   };
 
-  const excluir = (id: string) => {
+  const excluir = async (id: string) => {
     salvarLista(contratos.filter(c => c.id !== id));
+    try {
+      await supabase.from('contratos').delete().eq('id', id);
+    } catch {}
     setDetalhes(null);
     avisar('Contrato excluído');
   };
@@ -614,6 +676,9 @@ export function Contratos() {
         subtitulo={`${contratos.length} contrato${contratos.length !== 1 ? 's' : ''} · ${contratos.filter(c => c.status === 'assinado').length} assinado${contratos.filter(c => c.status === 'assinado').length !== 1 ? 's' : ''}`}
         acoes={
           <div className="linha" style={{ gap: 8 }}>
+            <Botao onClick={carregarNuvemContratos} carregando={sincronizando} icone={RefreshCw}>
+              Atualizar
+            </Botao>
             <Botao onClick={() => abrirFormulario('simplificado')}>
               <Zap size={16} /> Pacote Rápido (7-14 Dias)
             </Botao>

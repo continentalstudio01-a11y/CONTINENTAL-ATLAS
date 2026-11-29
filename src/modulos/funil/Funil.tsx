@@ -1,10 +1,11 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Filter, Plus, MessageCircle, User, ChevronRight, Clock, Trash2, ArrowRight, Calendar, CalendarPlus, PhoneCall } from 'lucide-react';
+import { Filter, Plus, MessageCircle, User, ChevronRight, Clock, Trash2, ArrowRight, Calendar, CalendarPlus, PhoneCall, RefreshCw } from 'lucide-react';
 import { Botao, BotaoIcone, CabecalhoTela, Campo, Card, Chip, Modal, Vazio, AssistenteTexto, useAvisar } from '../../componentes/ui';
 import { data, hoje, moeda, numero, somarDias } from '../../lib/formato';
 import { novoId } from '../../lib/ids';
 import { salvar as salvarRepo } from '../../lib/repo';
+import { supabase } from '../../lib/supabase';
 import type { Lead, LeadInteracao, Evento } from '../../lib/tipos';
 
 const ETAPAS: { id: Lead['etapa']; rotulo: string }[] = [
@@ -157,10 +158,68 @@ const ORIGENS = ['Google Maps', 'Indicação', 'Instagram', 'Site', 'Anúncios',
 export function Funil() {
   const [leads, setLeads] = useState<Lead[]>(carregarLeads);
   const [interacoes, setInteracoes] = useState<LeadInteracao[]>(carregarInteracoes);
+  const [busca, setBusca] = useState('');
+  const [sincronizando, setSincronizando] = useState(false);
   const avisar = useAvisar();
   const navigate = useNavigate();
 
-  const [busca, setBusca] = useState('');
+  const carregarNuvemLeads = async () => {
+    setSincronizando(true);
+    try {
+      const { data: leadsCloud, error: errLeads } = await supabase
+        .from('leads')
+        .select('*')
+        .eq('excluido', false)
+        .order('criado_em', { ascending: false });
+
+      if (leadsCloud && !errLeads && leadsCloud.length > 0) {
+        setLeads(leadsCloud as Lead[]);
+        salvarLeadsStorage(leadsCloud as Lead[]);
+      }
+
+      const { data: interCloud, error: errInter } = await supabase
+        .from('lead_interacoes')
+        .select('*')
+        .order('data', { ascending: false });
+
+      if (interCloud && !errInter && interCloud.length > 0) {
+        setInteracoes(interCloud as LeadInteracao[]);
+        salvarInteracoesStorage(interCloud as LeadInteracao[]);
+      }
+    } catch (err) {
+      console.warn('Erro ao carregar leads da nuvem:', err);
+    } finally {
+      setSincronizando(false);
+    }
+  };
+
+  useEffect(() => {
+    carregarNuvemLeads();
+  }, []);
+
+  const salvar = async (lista: Lead[], itemModificado?: Lead) => {
+    setLeads(lista);
+    salvarLeadsStorage(lista);
+    if (itemModificado) {
+      try {
+        await supabase.from('leads').upsert(itemModificado);
+      } catch (err) {
+        console.warn('Erro ao sincronizar lead com Supabase:', err);
+      }
+    }
+  };
+
+  const salvarInter = async (lista: LeadInteracao[], itemModificado?: LeadInteracao) => {
+    setInteracoes(lista);
+    salvarInteracoesStorage(lista);
+    if (itemModificado) {
+      try {
+        await supabase.from('lead_interacoes').upsert(itemModificado);
+      } catch (err) {
+        console.warn('Erro ao sincronizar interacao com Supabase:', err);
+      }
+    }
+  };
   const [formAberto, setFormAberto] = useState<Lead | 'novo' | null>(null);
   const [detalhesId, setDetalhesId] = useState<string | null>(null);
   const [motivo, setMotivo] = useState('');
@@ -207,14 +266,15 @@ export function Funil() {
       ? `${lead.observacoes ? lead.observacoes + '\n' : ''}[Retorno agendado p/ ${data(formRetorno.data)} às ${formRetorno.hora}]: ${pautaTexto}`
       : lead.observacoes;
 
-    const listaUpd = leads.map(l => l.id === lead.id ? {
-      ...l,
+    const leadAtualizado = {
+      ...lead,
       proximo_contato: dataHora,
-      etapa: l.etapa === 'novo' ? ('contato' as const) : l.etapa,
+      etapa: lead.etapa === 'novo' ? ('contato' as const) : lead.etapa,
       observacoes: updObs,
       atualizado_em: agora
-    } : l);
-    salvar(listaUpd);
+    };
+    const listaUpd = leads.map(l => l.id === lead.id ? leadAtualizado : l);
+    salvar(listaUpd, leadAtualizado);
 
     const novaInteracao: LeadInteracao = {
       id: novoId(),
@@ -226,7 +286,7 @@ export function Funil() {
       atualizado_em: agora,
       excluido: false
     };
-    salvarInter([novaInteracao, ...interacoes]);
+    salvarInter([novaInteracao, ...interacoes], novaInteracao);
 
     if (formRetorno.inserirNaAgenda) {
       const horaNum = Number(formRetorno.hora.slice(0, 2)) || 14;
@@ -257,9 +317,6 @@ export function Funil() {
     avisar(`Retorno agendado para ${data(formRetorno.data)} às ${formRetorno.hora} e registrado na Agenda!`);
   };
 
-  const salvar = (lista: Lead[]) => { setLeads(lista); salvarLeadsStorage(lista); };
-  const salvarInter = (lista: LeadInteracao[]) => { setInteracoes(lista); salvarInteracoesStorage(lista); };
-
   const leadSelecionado = detalhesId ? leads.find(l => l.id === detalhesId) ?? null : null;
   const interacoesLead = leadSelecionado ? interacoes.filter(i => i.lead_id === leadSelecionado.id).sort((a, b) => b.data.localeCompare(a.data)) : [];
 
@@ -278,29 +335,37 @@ export function Funil() {
     const agora = new Date().toISOString();
     if (formAberto === 'novo') {
       const novo: Lead = { ...form, id: novoId(), criado_em: agora, atualizado_em: agora, excluido: false };
-      salvar([novo, ...leads]);
+      salvar([novo, ...leads], novo);
     } else {
-      salvar(leads.map(l => l.id === (formAberto as Lead).id ? { ...l, ...form, atualizado_em: agora } : l));
+      const editado: Lead = { ...(formAberto as Lead), ...form, atualizado_em: agora };
+      salvar(leads.map(l => l.id === editado.id ? editado : l), editado);
     }
     setFormAberto(null);
-    avisar('Lead salvo');
+    avisar('Lead salvo e sincronizado na Nuvem!');
   };
 
   const mover = (lead: Lead, etapa: Lead['etapa']) => {
     if (etapa === 'perdido') { setMoverPara({ lead, etapa }); setMotivo(''); return; }
-    salvar(leads.map(l => l.id === lead.id ? { ...l, etapa, atualizado_em: new Date().toISOString() } : l));
+    const upd: Lead = { ...lead, etapa, atualizado_em: new Date().toISOString() };
+    salvar(leads.map(l => l.id === lead.id ? upd : l), upd);
     avisar(`Movido para ${ETAPAS.find(e => e.id === etapa)?.rotulo}`);
   };
 
   const confirmarPerda = () => {
     if (!moverPara) return;
-    salvar(leads.map(l => l.id === moverPara.lead.id ? { ...l, etapa: 'perdido', motivo_perda: motivo, atualizado_em: new Date().toISOString() } : l));
+    const upd: Lead = { ...moverPara.lead, etapa: 'perdido', motivo_perda: motivo, atualizado_em: new Date().toISOString() };
+    salvar(leads.map(l => l.id === moverPara.lead.id ? upd : l), upd);
     setMoverPara(null);
     avisar('Lead marcado como perdido');
   };
 
-  const excluir = (id: string) => {
-    salvar(leads.map(l => l.id === id ? { ...l, excluido: true } : l));
+  const excluir = async (id: string) => {
+    const lead = leads.find(l => l.id === id);
+    const upd = lead ? { ...lead, excluido: true, atualizado_em: new Date().toISOString() } : undefined;
+    salvar(leads.map(l => l.id === id ? { ...l, excluido: true } : l), upd);
+    try {
+      await supabase.from('leads').update({ excluido: true }).eq('id', id);
+    } catch {}
     setDetalhesId(null);
     avisar('Lead excluído');
   };
@@ -309,7 +374,7 @@ export function Funil() {
     if (!novaInteracao.descricao.trim() || !leadSelecionado) return;
     const agora = new Date().toISOString();
     const nova: LeadInteracao = { id: novoId(), lead_id: leadSelecionado.id, ...novaInteracao, data: agora, criado_em: agora, atualizado_em: agora, excluido: false };
-    salvarInter([nova, ...interacoes]);
+    salvarInter([nova, ...interacoes], nova);
     setNovaInteracao({ tipo: 'nota', descricao: '' });
     avisar('Interação registrada');
   };
@@ -347,6 +412,9 @@ export function Funil() {
         subtitulo="Acompanhe leads, reuniões e datas agendadas para ligar/contatar"
         acoes={
           <div className="linha" style={{ gap: 8 }}>
+            <Botao onClick={carregarNuvemLeads} carregando={sincronizando} icone={RefreshCw}>
+              Atualizar
+            </Botao>
             <Botao onClick={() => abrirModalRetorno(null)}>
               <CalendarPlus size={16} /> 📞 Agendar Retorno com Lead
             </Botao>

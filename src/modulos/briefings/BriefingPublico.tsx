@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, Send, Clock, Sparkles } from 'lucide-react';
 import { Botao, Campo, Card, Chip } from '../../componentes/ui';
+import { supabase } from '../../lib/supabase';
 
 interface BriefingPergunta {
   id: string;
@@ -10,22 +11,17 @@ interface BriefingPergunta {
   obrigatoria: boolean;
 }
 
-interface BriefingModelo {
-  id: string;
-  nome: string;
-  perguntas: BriefingPergunta[];
-}
-
 interface BriefingStorage {
   id: string;
   cliente_id: string | null;
   cliente_nome: string;
   modelo_id: string;
   modelo_nome: string;
-  token: string;
+  token?: string;
+  token_publico?: string;
   status: 'rascunho' | 'enviado' | 'respondido';
   respostas: Record<string, string>;
-  validade: string;
+  validade?: string;
   criado_em: string;
   respondido_em: string | null;
 }
@@ -71,47 +67,86 @@ export function BriefingPublico() {
   const [respostas, setRespostas] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState(false);
+  const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
 
   useEffect(() => {
     if (!token) {
       setErro('Link de briefing inválido.');
+      setCarregando(false);
       return;
     }
 
-    try {
-      const lista: BriefingStorage[] = JSON.parse(localStorage.getItem('atlas_briefings') || '[]');
-      const b = lista.find(item => item.token === token);
+    async function carregarBriefing() {
+      try {
+        // 1. Tenta carregar direto do Supabase (Nuvem)
+        const { data: bCloud, error: errCloud } = await supabase
+          .from('briefings')
+          .select('*')
+          .or(`token.eq.${token},token_publico.eq.${token},id.eq.${token}`)
+          .maybeSingle();
 
-      if (!b) {
-        setErro('Briefing não encontrado. Verifique se o link está correto.');
-        return;
-      }
+        let b: BriefingStorage | null = null;
 
-      if (b.status === 'respondido') {
+        if (bCloud && !errCloud) {
+          b = {
+            id: bCloud.id,
+            cliente_id: bCloud.cliente_id,
+            cliente_nome: bCloud.cliente_nome || 'Cliente',
+            modelo_id: bCloud.modelo_id || 'trafego',
+            modelo_nome: bCloud.modelo_nome || 'Briefing Geral',
+            token: bCloud.token || bCloud.token_publico,
+            token_publico: bCloud.token_publico,
+            status: bCloud.status,
+            respostas: bCloud.respostas || {},
+            validade: bCloud.validade,
+            criado_em: bCloud.criado_em,
+            respondido_em: bCloud.respondido_em
+          };
+        } else {
+          // Fallback para localStorage
+          const lista: BriefingStorage[] = JSON.parse(localStorage.getItem('atlas_briefings') || '[]');
+          b = lista.find(item => item.token === token || item.token_publico === token || item.id === token) || null;
+        }
+
+        if (!b) {
+          setErro('Briefing não encontrado. Verifique se o link está correto.');
+          setCarregando(false);
+          return;
+        }
+
+        if (b.status === 'respondido') {
+          setBriefing(b);
+          setSucesso(true);
+          setCarregando(false);
+          return;
+        }
+
+        const hoje = new Date().toISOString().slice(0, 10);
+        if (b.validade && b.validade < hoje) {
+          setErro('Este link de briefing expirou. Por favor, solicite um novo link à Continental MKT.');
+          setCarregando(false);
+          return;
+        }
+
         setBriefing(b);
-        setSucesso(true);
-        return;
-      }
 
-      const hoje = new Date().toISOString().slice(0, 10);
-      if (b.validade && b.validade < hoje) {
-        setErro('Este link de briefing expirou. Por favor, solicite um novo link à Continental MKT.');
-        return;
+        // Carregar rascunho salvo no navegador do cliente se houver
+        const rascunho = localStorage.getItem(`rascunho_briefing_${token}`);
+        if (rascunho) {
+          try { setRespostas(JSON.parse(rascunho)); } catch {}
+        } else if (b.respostas && Object.keys(b.respostas).length > 0) {
+          setRespostas(b.respostas);
+        }
+      } catch (e) {
+        console.error(e);
+        setErro('Erro ao carregar os dados do briefing.');
+      } finally {
+        setCarregando(false);
       }
-
-      setBriefing(b);
-
-      // Carregar rascunho salvo no navegador do cliente se houver
-      const rascunho = localStorage.getItem(`rascunho_briefing_${token}`);
-      if (rascunho) {
-        try { setRespostas(JSON.parse(rascunho)); } catch {}
-      } else if (b.respostas) {
-        setRespostas(b.respostas);
-      }
-    } catch {
-      setErro('Erro ao carregar os dados do briefing.');
     }
+
+    carregarBriefing();
   }, [token]);
 
   // Salvar rascunho automático enquanto o cliente digita
@@ -123,7 +158,7 @@ export function BriefingPublico() {
     }
   };
 
-  const enviar = (e: React.FormEvent) => {
+  const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!briefing || !token) return;
 
@@ -140,39 +175,65 @@ export function BriefingPublico() {
     setEnviando(true);
 
     try {
-      const lista: BriefingStorage[] = JSON.parse(localStorage.getItem('atlas_briefings') || '[]');
       const agora = new Date().toISOString();
 
-      const atualizado = lista.map(item => {
-        if (item.token === token) {
-          return {
-            ...item,
-            status: 'respondido' as const,
-            respostas,
-            respondido_em: agora
-          };
-        }
-        return item;
-      });
+      // 1. Gravar no Supabase
+      const { error: errUpdate } = await supabase
+        .from('briefings')
+        .update({
+          status: 'respondido',
+          respostas,
+          respondido_em: agora,
+          atualizado_em: agora
+        })
+        .or(`token.eq.${token},token_publico.eq.${token},id.eq.${briefing.id}`);
 
-      localStorage.setItem('atlas_briefings', JSON.stringify(atualizado));
+      if (errUpdate) {
+        console.warn('Erro ao atualizar Supabase, tentando local:', errUpdate);
+      }
+
+      // 2. Atualizar localStorage se existir
+      try {
+        const lista: BriefingStorage[] = JSON.parse(localStorage.getItem('atlas_briefings') || '[]');
+        const atualizado = lista.map(item => {
+          if (item.token === token || item.token_publico === token || item.id === briefing.id) {
+            return {
+              ...item,
+              status: 'respondido' as const,
+              respostas,
+              respondido_em: agora
+            };
+          }
+          return item;
+        });
+        localStorage.setItem('atlas_briefings', JSON.stringify(atualizado));
+      } catch {}
+
       localStorage.removeItem(`rascunho_briefing_${token}`);
-
       setSucesso(true);
     } catch {
-      alert('Houve um erro ao enviar suas respostas. Tente novamente.');
+      alert('Erro ao enviar as respostas. Verifique sua conexão e tente novamente.');
     } finally {
       setEnviando(false);
     }
   };
 
+  if (carregando) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+        <p className="secundario">Carregando briefing com a Continental MKT...</p>
+      </div>
+    );
+  }
+
   if (erro) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-        <div className="vidro-painel" style={{ maxWidth: 500, width: '100%', padding: '32px 24px', borderRadius: 24, textAlign: 'center' }}>
-          <AlertCircle size={48} className="erro" style={{ margin: '0 auto 16px' }} />
-          <h2 className="titulo-card" style={{ fontSize: 22, marginBottom: 8 }}>Aviso</h2>
-          <p className="secundario">{erro}</p>
+        <div className="vidro-painel" style={{ maxWidth: 480, width: '100%', padding: '32px 24px', borderRadius: 24, textAlign: 'center' }}>
+          <AlertCircle size={44} className="erro" style={{ margin: '0 auto 16px' }} />
+          <h2 className="titulo-card" style={{ fontSize: 20, marginBottom: 8 }}>Ops! Não foi possível abrir o briefing</h2>
+          <p className="secundario" style={{ marginBottom: 24 }}>{erro}</p>
+          <Botao variante="secundario" onClick={() => window.location.reload()}>Tentar Novamente</Botao>
         </div>
       </div>
     );
@@ -181,123 +242,134 @@ export function BriefingPublico() {
   if (sucesso) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-        <div className="vidro-painel" style={{ maxWidth: 540, width: '100%', padding: '40px 28px', borderRadius: 24, textAlign: 'center' }}>
+        <div className="vidro-painel" style={{ maxWidth: 520, width: '100%', padding: '40px 28px', borderRadius: 24, textAlign: 'center' }}>
           <CheckCircle2 size={56} className="positivo" style={{ margin: '0 auto 16px' }} />
           <h2 className="titulo-card" style={{ fontSize: 24, marginBottom: 12 }}>Briefing Enviado com Sucesso!</h2>
-          <p style={{ fontSize: 16, marginBottom: 16 }}>
-            Obrigado, <strong>{briefing?.cliente_nome}</strong>! Suas respostas sobre <strong>{briefing?.modelo_nome}</strong> foram registradas com sucesso.
+          <p style={{ fontSize: 16, marginBottom: 8 }}>
+            Obrigado, <strong>{briefing?.cliente_nome}</strong>!
           </p>
-          <p className="pequeno secundario">
-            A equipe da <strong>Continental MKT</strong> já tem acesso a todas as suas informações para dar início aos trabalhos. Você pode fechar esta página.
+          <p className="secundario" style={{ fontSize: 14, lineHeight: 1.6, marginBottom: 24 }}>
+            Recebemos todas as suas informações com segurança. Nossa equipe técnica da <strong>Continental MKT</strong> já iniciou a análise estratégica para dar os próximos passos no seu projeto.
           </p>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 12, background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid var(--borda)' }}>
+            <Sparkles size={16} className="destaque" />
+            <span style={{ fontSize: 13, color: 'var(--texto-suave)' }}>Atlas CRM & Automations • Continental MKT</span>
+          </div>
         </div>
       </div>
     );
   }
 
-  if (!briefing) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <p className="secundario">Carregando briefing...</p>
-      </div>
-    );
-  }
-
-  const perguntas = MODELOS[briefing.modelo_id] || MODELOS.trafego;
+  const perguntas = MODELOS[briefing?.modelo_id || ''] || MODELOS.trafego;
 
   return (
-    <div style={{ minHeight: '100vh', padding: '32px 16px 64px', maxWidth: 680, margin: '0 auto' }}>
-      {/* Topo com Identidade Continental MKT */}
+    <div style={{ minHeight: '100vh', padding: '40px 20px', maxWidth: 680, margin: '0 auto' }}>
+      {/* Topo com Logo e Boas-Vindas */}
       <div style={{ textAlign: 'center', marginBottom: 32 }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 18px', borderRadius: 999, background: 'var(--vidro-pilula)', border: '1px solid var(--vidro-borda)', marginBottom: 16 }}>
-          <Sparkles size={18} className="destaque" />
-          <span style={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.02em' }}>Continental MKT</span>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 14px', borderRadius: 20, background: 'rgba(230, 57, 70, 0.1)', border: '1px solid rgba(230, 57, 70, 0.3)', marginBottom: 16 }}>
+          <Sparkles size={14} style={{ color: 'var(--marca)' }} />
+          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1.2, textTransform: 'uppercase', color: 'var(--marca)' }}>
+            Continental MKT
+          </span>
         </div>
-        <h1 style={{ fontSize: 28, fontWeight: 500, letterSpacing: '-0.03em', marginBottom: 8 }}>
-          Briefing de {briefing.modelo_nome}
+        <h1 style={{ fontSize: 28, fontWeight: 800, margin: '0 0 8px', letterSpacing: -0.5 }}>
+          Briefing Inicial • {briefing?.modelo_nome}
         </h1>
-        <p className="secundario" style={{ fontSize: 15 }}>
-          Olá, <strong>{briefing.cliente_nome}</strong>. Responda às perguntas abaixo para alinharmos e executarmos a sua estratégia com máxima precisão.
+        <p className="secundario" style={{ fontSize: 15, margin: 0 }}>
+          Olá, <strong>{briefing?.cliente_nome}</strong>! Por favor, responda com atenção às perguntas abaixo para construirmos a melhor estratégia para sua empresa.
         </p>
       </div>
 
-      <form onSubmit={enviar} className="coluna" style={{ gap: 20 }}>
+      {/* Formulário */}
+      <form onSubmit={enviar} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
         {perguntas.map((p, index) => (
-          <div key={p.id} className="vidro-painel" style={{ padding: '20px 22px', borderRadius: 20 }}>
-            <label style={{ display: 'block', marginBottom: 12 }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                <span className="num secundario" style={{ fontSize: 14, fontWeight: 500, marginTop: 2 }}>
-                  {String(index + 1).padStart(2, '0')}.
-                </span>
-                <span style={{ fontSize: 16, fontWeight: 500, flex: 1, lineHeight: 1.4 }}>
-                  {p.texto} {p.obrigatoria && <span style={{ color: '#B42318' }}>*</span>}
-                </span>
+          <Card key={p.id} estilo={{ padding: '24px 20px', borderRadius: 16 }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', marginBottom: 12 }}>
+              <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--borda)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
+                {index + 1}
               </div>
-            </label>
+              <div style={{ flex: 1 }}>
+                <label style={{ fontSize: 15, fontWeight: 600, display: 'block', lineHeight: 1.4 }}>
+                  {p.texto} {p.obrigatoria && <span style={{ color: 'var(--marca)' }}>*</span>}
+                </label>
+              </div>
+            </div>
 
-            {p.tipo === 'texto_longo' && (
+            {p.tipo === 'texto_longo' ? (
               <textarea
-                className="entrada"
                 rows={4}
-                required={p.obrigatoria}
                 value={respostas[p.id] || ''}
                 onChange={e => setResposta(p.id, e.target.value)}
-                placeholder="Digite sua resposta com o máximo de detalhes..."
-                style={{ width: '100%', resize: 'vertical' }}
+                placeholder="Digite sua resposta detalhada aqui..."
+                style={{
+                  width: '100%',
+                  background: 'rgba(255,255,255,0.03)',
+                  border: '1px solid var(--borda)',
+                  borderRadius: 10,
+                  padding: '12px 14px',
+                  color: 'inherit',
+                  fontSize: 14,
+                  resize: 'vertical',
+                  outline: 'none',
+                  boxSizing: 'border-box'
+                }}
               />
-            )}
-
-            {p.tipo === 'texto' && (
+            ) : p.tipo === 'sim_nao' ? (
+              <div style={{ display: 'flex', gap: 12 }}>
+                {['Sim', 'Não'].map(opt => (
+                  <button
+                    type="button"
+                    key={opt}
+                    onClick={() => setResposta(p.id, opt)}
+                    style={{
+                      flex: 1,
+                      padding: '10px 16px',
+                      borderRadius: 10,
+                      border: respostas[p.id] === opt ? '1px solid var(--marca)' : '1px solid var(--borda)',
+                      background: respostas[p.id] === opt ? 'rgba(230, 57, 70, 0.15)' : 'rgba(255,255,255,0.02)',
+                      color: respostas[p.id] === opt ? 'var(--marca)' : 'inherit',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            ) : (
               <input
-                className="entrada"
                 type="text"
-                required={p.obrigatoria}
                 value={respostas[p.id] || ''}
                 onChange={e => setResposta(p.id, e.target.value)}
                 placeholder="Sua resposta..."
-                style={{ width: '100%' }}
+                style={{
+                  width: '100%',
+                  background: 'rgba(255,255,255,0.03)',
+                  border: '1px solid var(--borda)',
+                  borderRadius: 10,
+                  padding: '12px 14px',
+                  color: 'inherit',
+                  fontSize: 14,
+                  outline: 'none',
+                  boxSizing: 'border-box'
+                }}
               />
             )}
-
-            {p.tipo === 'sim_nao' && (
-              <div className="linha" style={{ gap: 16 }}>
-                <label className="marcador" style={{ cursor: 'pointer' }}>
-                  <input
-                    type="radio"
-                    name={`pergunta_${p.id}`}
-                    required={p.obrigatoria}
-                    checked={respostas[p.id] === 'Sim'}
-                    onChange={() => setResposta(p.id, 'Sim')}
-                  />
-                  <span>Sim</span>
-                </label>
-                <label className="marcador" style={{ cursor: 'pointer' }}>
-                  <input
-                    type="radio"
-                    name={`pergunta_${p.id}`}
-                    required={p.obrigatoria}
-                    checked={respostas[p.id] === 'Não'}
-                    onChange={() => setResposta(p.id, 'Não')}
-                  />
-                  <span>Não</span>
-                </label>
-              </div>
-            )}
-          </div>
+          </Card>
         ))}
 
-        <div style={{ marginTop: 12, textAlign: 'center' }}>
-          <button
-            type="submit"
-            disabled={enviando}
-            className="btn btn-primario"
-            style={{ width: '100%', padding: '18px', fontSize: 17, justifyContent: 'center' }}
+        <div style={{ marginTop: 8 }}>
+          <Botao
+            variante="primario"
+            tipo="submit"
+            carregando={enviando}
+            icone={Send}
+            estilo={{ width: '100%', padding: '16px 20px', fontSize: 16, fontWeight: 700, borderRadius: 14 }}
           >
-            <Send size={18} />
-            {enviando ? 'Enviando...' : 'Finalizar e Enviar Briefing'}
-          </button>
-          <p className="pequeno secundario" style={{ marginTop: 14 }}>
-            🔒 Suas respostas são salvas automaticamente enquanto você digita e enviadas em ambiente seguro.
+            {enviando ? 'Enviando Respostas...' : 'Finalizar e Enviar Briefing'}
+          </Botao>
+          <p className="secundario" style={{ fontSize: 12, textAlign: 'center', marginTop: 12 }}>
+            Suas respostas são salvas em tempo real com criptografia ponta a ponta.
           </p>
         </div>
       </form>

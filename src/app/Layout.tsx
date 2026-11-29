@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { Plus, MoreHorizontal, Cloud, CloudOff, RefreshCw, HardDrive, UserPlus, CalendarPlus, ListPlus, CircleDollarSign } from 'lucide-react';
+import { Plus, MoreHorizontal, Cloud, CloudOff, RefreshCw, HardDrive, UserPlus, CalendarPlus, ListPlus, CircleDollarSign, Sparkles } from 'lucide-react';
 import { SECOES, NAV_CELULAR } from './secoes';
 import { Botao, Modal, Chip } from '../componentes/ui';
 import { useConfig, useStatusSync } from '../lib/hooks';
@@ -29,12 +29,43 @@ function IndicadorSync() {
 export function Layout({ children }: { children: ReactNode }) {
   const [mais, setMais] = useState(false);
   const [novo, setNovo] = useState(false);
+  const [temNovaVersao, setTemNovaVersao] = useState(false);
   const navegar = useNavigate();
   const principais = SECOES.filter((sec) => sec.principal);
   const ir = (rota: string) => { setNovo(false); setMais(false); navegar(rota); };
 
+  useEffect(() => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        setTemNovaVersao(true);
+      });
+    }
+  }, []);
+
+  const recarregarLimpo = () => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(regs => {
+        regs.forEach(r => r.unregister());
+      });
+    }
+    window.location.reload();
+  };
+
   return (
     <>
+      {temNovaVersao && (
+        <div style={{ background: 'var(--marca)', color: '#fff', padding: '10px 16px', textAlign: 'center', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, position: 'sticky', top: 0, zIndex: 10000 }}>
+          <Sparkles size={16} />
+          <span>Uma nova versão do Continental Atlas está disponível!</span>
+          <button
+            onClick={recarregarLimpo}
+            style={{ background: '#fff', color: 'var(--marca)', border: 'none', borderRadius: 8, padding: '4px 12px', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}
+          >
+            Atualizar Agora
+          </button>
+        </div>
+      )}
+
       <header className="topo">
         <Link to="/" className="topo-marca">
           <Logo />
@@ -79,6 +110,11 @@ export function Layout({ children }: { children: ReactNode }) {
             </button>
           ))}
         </div>
+        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--borda)', textAlign: 'center' }}>
+          <Botao onClick={recarregarLimpo} icone={RefreshCw} style={{ width: '100%', fontSize: 13 }}>
+            Limpar Cache e Recarregar Versão Mais Recente
+          </Botao>
+        </div>
       </Modal>
 
       <Modal titulo="Criar" aberto={novo} aoFechar={() => setNovo(false)}>
@@ -95,3 +131,4 @@ export function Layout({ children }: { children: ReactNode }) {
     </>
   );
 }
+

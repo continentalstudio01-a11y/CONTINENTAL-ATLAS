@@ -1,20 +1,25 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
 import { ChevronRight, X, Wand2 } from 'lucide-react';
 import { usePreferencias } from '../lib/hooks';
 import { aprimorarTexto, corrigirTextoPtBr } from '../lib/corretor';
 
 // ---------- botões ----------
-type BotaoProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type BotaoProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'> & {
   variante?: 'primario' | 'secundario' | 'fantasma' | 'perigo';
-  icone?: ReactNode;
+  icone?: ReactNode | React.ComponentType<any>;
   bolinha?: boolean;
+  estilo?: React.CSSProperties;
+  carregando?: boolean;
+  tipo?: 'button' | 'submit' | 'reset';
+  type?: 'button' | 'submit' | 'reset';
 };
-export function Botao({ variante = 'secundario', icone, bolinha, children, className = '', ...resto }: BotaoProps) {
+export function Botao({ variante = 'secundario', icone, bolinha, children, className = '', estilo, style, carregando, tipo, type = 'button', ...resto }: BotaoProps) {
   const classe = variante === 'secundario' ? 'btn btn-secundario vidro-pilula' : `btn btn-${variante}`;
   const comBolinha = variante === 'primario' && bolinha !== false;
+  const iconeElemento = typeof icone === 'function' ? React.createElement(icone as any, { size: 14 }) : icone;
   return (
-    <button type="button" className={`${classe} ${variante === 'primario' && !comBolinha ? 'sem-bolinha' : ''} ${className}`} {...resto}>
-      {icone}
+    <button type={tipo || type} style={estilo || style} className={`${classe} ${variante === 'primario' && !comBolinha ? 'sem-bolinha' : ''} ${className}`} disabled={carregando || resto.disabled} {...resto}>
+      {iconeElemento}
       {children}
       {comBolinha && <span className="bolinha" aria-hidden="true"><ChevronRight size={17} strokeWidth={1.9} /></span>}
     </button>
@@ -162,9 +167,9 @@ export function CabecalhoTela({ titulo, subtitulo, icone, acoes }: { titulo: str
   );
 }
 
-export function Card({ titulo, acao, children, className = '', medio }: { titulo?: string; acao?: ReactNode; children: ReactNode; className?: string; medio?: boolean }) {
+export function Card({ titulo, acao, children, className = '', medio, style, estilo }: { titulo?: string; acao?: ReactNode; children: ReactNode; className?: string; medio?: boolean; style?: React.CSSProperties; estilo?: React.CSSProperties }) {
   return (
-    <section className={`${medio ? 'card-medio' : 'card'} vidro-painel ${className}`}>
+    <section style={estilo || style} className={`${medio ? 'card-medio' : 'card'} vidro-painel ${className}`}>
       {(titulo || acao) && (
         <div className="card-titulo">
           {titulo && <h2 className="titulo-card">{titulo}</h2>}
@@ -185,8 +190,8 @@ export function Barra({ valor, max }: { valor: number; max: number }) {
   return <div className="barra" role="progressbar" aria-valuenow={Math.round(p)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${p}%` }} /></div>;
 }
 
-export function Chip({ children, cor }: { children: ReactNode; cor?: 'ok' | 'atencao' | 'erro' | 'destaque' }) {
-  return <span className="chip" data-cor={cor}>{children}</span>;
+export function Chip({ children, cor, style, estilo }: { children: ReactNode; cor?: 'ok' | 'atencao' | 'erro' | 'destaque'; style?: React.CSSProperties; estilo?: React.CSSProperties }) {
+  return <span style={estilo || style} className="chip" data-cor={cor}>{children}</span>;
 }
 
 export function Abas<T extends string>({ abas, ativa, aoMudar }: { abas: { id: T; rotulo: string }[]; ativa: T; aoMudar: (id: T) => void }) {

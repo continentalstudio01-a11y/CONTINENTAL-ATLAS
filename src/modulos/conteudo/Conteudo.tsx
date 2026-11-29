@@ -1,18 +1,20 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Image as ImageIcon, Plus, Trash2, ChevronRight, CheckCircle2, Calendar,
-  Upload, Copy, Send, ExternalLink, Edit3, Sparkles
+  Upload, Copy, Send, ExternalLink, Edit3, Sparkles, RefreshCw
 } from 'lucide-react';
 import { Botao, BotaoIcone, CabecalhoTela, Campo, Card, Chip, Modal, Vazio, AssistenteTexto, useAvisar } from '../../componentes/ui';
 import { useLista } from '../../lib/hooks';
 import { data, hoje, nomeMes, mesDe, somarMeses } from '../../lib/formato';
 import { novoId } from '../../lib/ids';
 import { comprimirImagem } from '../../lib/compressor';
+import { supabase } from '../../lib/supabase';
 import type { Cliente } from '../../lib/tipos';
 
 export interface PostConteudo {
   id: string;
   cliente_id: string;
+  cliente_nome?: string;
   titulo: string;
   legenda: string;
   formato: 'feed' | 'carrossel' | 'reels' | 'story';
@@ -27,7 +29,7 @@ export interface PostConteudo {
   atualizado_em: string;
 }
 
-function carregar(): PostConteudo[] {
+function carregarLocal(): PostConteudo[] {
   try { return JSON.parse(localStorage.getItem('atlas_conteudo') || '[]'); } catch { return []; }
 }
 function salvarStorage(l: PostConteudo[]) { localStorage.setItem('atlas_conteudo', JSON.stringify(l)); }
@@ -77,9 +79,50 @@ const DATAS_COMEMORATIVAS = [
 ];
 
 export function Conteudo() {
-  const [posts, setPosts] = useState<PostConteudo[]>(carregar);
+  const [posts, setPosts] = useState<PostConteudo[]>(carregarLocal);
+  const [sincronizando, setSincronizando] = useState(false);
   const clientes = useLista<Cliente>('clientes') ?? [];
   const avisar = useAvisar();
+
+  const carregarNuvem = async () => {
+    setSincronizando(true);
+    try {
+      const { data, error } = await supabase
+        .from('conteudos')
+        .select('*')
+        .order('criado_em', { ascending: false });
+
+      if (data && !error && data.length > 0) {
+        const mapeados: PostConteudo[] = data.map((p: any) => ({
+          id: p.id,
+          cliente_id: p.cliente_id,
+          cliente_nome: p.cliente_nome,
+          titulo: p.titulo,
+          legenda: p.legenda || '',
+          formato: p.formato || 'feed',
+          rede: p.rede || 'instagram',
+          agendado_para: p.agendado_para,
+          status: p.status || 'ideia',
+          observacoes: p.observacoes || '',
+          imagem_url: p.imagem_url || (Array.isArray(p.midias) && p.midias[0]),
+          token: p.token,
+          comentario_ajuste: p.comentario_ajuste,
+          criado_em: p.criado_em,
+          atualizado_em: p.atualizado_em || p.criado_em
+        }));
+        setPosts(mapeados);
+        salvarStorage(mapeados);
+      }
+    } catch (e) {
+      console.warn('Erro ao carregar conteudos do Supabase:', e);
+    } finally {
+      setSincronizando(false);
+    }
+  };
+
+  useEffect(() => {
+    carregarNuvem();
+  }, []);
 
   const [mesAtual, setMesAtual] = useState(() => mesDe(hoje()));
   const [clienteFiltro, setClienteFiltro] = useState('');
@@ -97,7 +140,35 @@ export function Conteudo() {
   const [comprimindo, setComprimindo] = useState(false);
   const [infoCompressao, setInfoCompressao] = useState<string | null>(null);
 
-  const salvar = (lista: PostConteudo[]) => { setPosts(lista); salvarStorage(lista); };
+  const salvar = async (lista: PostConteudo[], itemModificado?: PostConteudo) => {
+    setPosts(lista);
+    salvarStorage(lista);
+
+    if (itemModificado) {
+      try {
+        const cli = clientes.find(c => c.id === itemModificado.cliente_id);
+        await supabase.from('conteudos').upsert({
+          id: itemModificado.id,
+          cliente_id: itemModificado.cliente_id,
+          cliente_nome: cli?.nome || itemModificado.cliente_nome || '',
+          titulo: itemModificado.titulo,
+          legenda: itemModificado.legenda,
+          formato: itemModificado.formato,
+          rede: itemModificado.rede,
+          agendado_para: itemModificado.agendado_para,
+          status: itemModificado.status,
+          imagem_url: itemModificado.imagem_url,
+          token: itemModificado.token,
+          comentario_ajuste: itemModificado.comentario_ajuste,
+          criado_em: itemModificado.criado_em,
+          atualizado_em: itemModificado.atualizado_em
+        });
+      } catch (err) {
+        console.warn('Erro ao sincronizar conteudo com Supabase:', err);
+      }
+    }
+  };
+
   const set = (f: keyof typeof form, v: string) => setForm(prev => ({ ...prev, [f]: v }));
 
   const doMes = useMemo(() => {
@@ -127,29 +198,31 @@ export function Conteudo() {
     }
   };
 
-  const criarPost = () => {
+  const criarPost = async () => {
     if (!form.cliente_id || !form.titulo.trim()) { avisar('Preencha cliente e título.'); return; }
     const agora = new Date().toISOString();
+    const cli = clientes.find(c => c.id === form.cliente_id);
     const novo: PostConteudo = {
       id: novoId(),
       ...form,
+      cliente_nome: cli?.nome || '',
       agendado_para: form.agendado_para || null,
       status: 'ideia',
       token: novoId().replace(/-/g, '').slice(0, 16),
       criado_em: agora,
       atualizado_em: agora,
     };
-    salvar([novo, ...posts]);
+    await salvar([novo, ...posts], novo);
     setFormAberto(false);
     setInfoCompressao(null);
-    avisar('Post e criativo criados');
+    avisar('Post e criativo criados e sincronizados!');
   };
 
-  const avancar = (p: PostConteudo) => {
+  const avancar = async (p: PostConteudo) => {
     const prox = PROXIMOS_STATUS[p.status];
     if (!prox) return;
     const upd = { ...p, status: prox, atualizado_em: new Date().toISOString() };
-    salvar(posts.map(x => x.id === p.id ? upd : x));
+    await salvar(posts.map(x => x.id === p.id ? upd : x), upd);
     setDetalhes(upd);
     avisar(LABEL_STATUS[prox]);
   };
@@ -172,8 +245,13 @@ export function Conteudo() {
     window.open(`https://wa.me/${tel ? '55' + tel : ''}?text=${msg}`, '_blank');
   };
 
-  const excluir = (id: string) => {
-    salvar(posts.filter(p => p.id !== id));
+  const excluir = async (id: string) => {
+    const nova = posts.filter(p => p.id !== id);
+    setPosts(nova);
+    salvarStorage(nova);
+    try {
+      await supabase.from('conteudos').delete().eq('id', id);
+    } catch {}
     setDetalhes(null);
     avisar('Post excluído');
   };
@@ -185,15 +263,20 @@ export function Conteudo() {
       <CabecalhoTela
         titulo="Calendário de Conteúdo & Criativos"
         icone={<ImageIcon size={28} strokeWidth={1.6} />}
-        subtitulo="Planejamento de posts, upload e compressão de criativos leves e aprovação por link com o cliente"
+        subtitulo="Planejamento de posts, criativos leves e aprovação por link com o cliente"
         acoes={
-          <Botao variante="primario" onClick={() => {
-            setForm({ cliente_id: '', titulo: '', legenda: '', formato: 'feed', rede: 'instagram', agendado_para: '', observacoes: '', imagem_url: '' });
-            setInfoCompressao(null);
-            setFormAberto(true);
-          }}>
-            <Plus size={17} /> Novo Post / Criativo
-          </Botao>
+          <div className="linha" style={{ gap: 8 }}>
+            <Botao onClick={carregarNuvem} carregando={sincronizando} icone={RefreshCw}>
+              Atualizar
+            </Botao>
+            <Botao variante="primario" onClick={() => {
+              setForm({ cliente_id: '', titulo: '', legenda: '', formato: 'feed', rede: 'instagram', agendado_para: '', observacoes: '', imagem_url: '' });
+              setInfoCompressao(null);
+              setFormAberto(true);
+            }}>
+              <Plus size={17} /> Novo Post / Criativo
+            </Botao>
+          </div>
         }
       />
 

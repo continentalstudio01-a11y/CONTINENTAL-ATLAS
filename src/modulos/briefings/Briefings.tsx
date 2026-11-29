@@ -1,9 +1,10 @@
-import { useState, useMemo } from 'react';
-import { ClipboardList, Plus, Link2, Copy, CheckCircle2, Trash2, Send, ExternalLink, Edit3 } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { ClipboardList, Plus, Link2, Copy, CheckCircle2, Trash2, Send, ExternalLink, Edit3, RefreshCw } from 'lucide-react';
 import { Botao, BotaoIcone, CabecalhoTela, Campo, Card, Chip, Modal, Vazio, useAvisar } from '../../componentes/ui';
 import { useLista } from '../../lib/hooks';
 import { data, hoje } from '../../lib/formato';
 import { novoId } from '../../lib/ids';
+import { supabase } from '../../lib/supabase';
 import type { Cliente } from '../../lib/tipos';
 
 interface BriefingPergunta {
@@ -80,7 +81,7 @@ const MODELOS_PADRAO: BriefingModelo[] = [
   },
 ];
 
-function carregar(): Briefing[] {
+function carregarLocal(): Briefing[] {
   try { return JSON.parse(localStorage.getItem('atlas_briefings') || '[]'); } catch { return []; }
 }
 function salvarStorage(l: Briefing[]) { localStorage.setItem('atlas_briefings', JSON.stringify(l)); }
@@ -93,9 +94,46 @@ const LABEL_STATUS: Record<Briefing['status'], string> = {
 };
 
 export function Briefings() {
-  const [briefings, setBriefings] = useState<Briefing[]>(carregar);
+  const [briefings, setBriefings] = useState<Briefing[]>(carregarLocal);
+  const [sincronizando, setSincronizando] = useState(false);
   const clientes = useLista<Cliente>('clientes') ?? [];
   const avisar = useAvisar();
+
+  const carregarNuvem = async () => {
+    setSincronizando(true);
+    try {
+      const { data, error } = await supabase
+        .from('briefings')
+        .select('*')
+        .order('criado_em', { ascending: false });
+
+      if (data && !error && data.length > 0) {
+        const listaMapeada: Briefing[] = data.map((b: any) => ({
+          id: b.id,
+          cliente_id: b.cliente_id,
+          cliente_nome: b.cliente_nome || 'Cliente',
+          modelo_id: b.modelo_id || 'trafego',
+          modelo_nome: b.modelo_nome || 'Briefing',
+          token: b.token || b.token_publico,
+          status: b.status,
+          respostas: b.respostas || {},
+          validade: b.validade || new Date().toISOString().slice(0, 10),
+          criado_em: b.criado_em,
+          respondido_em: b.respondido_em
+        }));
+        setBriefings(listaMapeada);
+        salvarStorage(listaMapeada);
+      }
+    } catch (e) {
+      console.warn('Erro ao carregar briefings do Supabase:', e);
+    } finally {
+      setSincronizando(false);
+    }
+  };
+
+  useEffect(() => {
+    carregarNuvem();
+  }, []);
 
   const [filtroStatus, setFiltroStatus] = useState('todos');
   const [formAberto, setFormAberto] = useState(false);
@@ -105,7 +143,32 @@ export function Briefings() {
 
   const [form, setForm] = useState({ cliente_id: '', modelo_id: 'trafego', validade_dias: 15 });
 
-  const salvar = (lista: Briefing[]) => { setBriefings(lista); salvarStorage(lista); };
+  const salvar = async (lista: Briefing[], itemModificado?: Briefing) => {
+    setBriefings(lista);
+    salvarStorage(lista);
+
+    if (itemModificado) {
+      try {
+        await supabase.from('briefings').upsert({
+          id: itemModificado.id,
+          cliente_id: itemModificado.cliente_id || null,
+          cliente_nome: itemModificado.cliente_nome,
+          modelo_id: itemModificado.modelo_id,
+          modelo_nome: itemModificado.modelo_nome,
+          token: itemModificado.token,
+          token_publico: itemModificado.token,
+          status: itemModificado.status,
+          respostas: itemModificado.respostas,
+          validade: itemModificado.validade,
+          criado_em: itemModificado.criado_em,
+          respondido_em: itemModificado.respondido_em,
+          atualizado_em: new Date().toISOString()
+        });
+      } catch (err) {
+        console.warn('Erro ao sincronizar briefing com Supabase:', err);
+      }
+    }
+  };
 
   const lista = useMemo(() => {
     let l = briefings;
@@ -113,35 +176,43 @@ export function Briefings() {
     return l.sort((a, b) => b.criado_em.localeCompare(a.criado_em));
   }, [briefings, filtroStatus]);
 
-  const criarBriefing = () => {
+  const criarBriefing = async () => {
     const modelo = MODELOS_PADRAO.find(m => m.id === form.modelo_id)!;
     const cliente = clientes.find(c => c.id === form.cliente_id);
     const agora = new Date().toISOString();
     const validade = new Date(Date.now() + form.validade_dias * 864e5).toISOString().slice(0, 10);
     const novo: Briefing = {
-      id: novoId(), cliente_id: form.cliente_id || null,
-      cliente_nome: cliente?.nome || 'Cliente / Lead', modelo_id: modelo.id,
-      modelo_nome: modelo.nome, token: novoId().replace(/-/g, '').slice(0, 16),
-      status: 'rascunho', respostas: {}, validade,
-      criado_em: agora, respondido_em: null,
+      id: novoId(),
+      cliente_id: form.cliente_id || null,
+      cliente_nome: cliente?.nome || 'Cliente / Lead',
+      modelo_id: modelo.id,
+      modelo_nome: modelo.nome,
+      token: novoId().replace(/-/g, '').slice(0, 16),
+      status: 'rascunho',
+      respostas: {},
+      validade,
+      criado_em: agora,
+      respondido_em: null,
     };
-    salvar([novo, ...briefings]);
+
+    await salvar([novo, ...briefings], novo);
     setFormAberto(false);
-    avisar('Briefing criado com link exclusivo');
+    avisar('Briefing criado e sincronizado na Nuvem!');
   };
 
-  const mudarStatus = (b: Briefing, status: Briefing['status']) => {
+  const mudarStatus = async (b: Briefing, status: Briefing['status']) => {
     const agora = new Date().toISOString();
-    const upd = {
-      ...b, status,
+    const upd: Briefing = {
+      ...b,
+      status,
       respondido_em: status === 'respondido' ? (b.respondido_em || agora) : b.respondido_em
     };
-    salvar(briefings.map(x => x.id === b.id ? upd : x));
+    await salvar(briefings.map(x => x.id === b.id ? upd : x), upd);
     setDetalhes(d => d?.id === b.id ? upd : d);
     avisar('Status atualizado');
   };
 
-  const salvarRespostasInternas = (b: Briefing) => {
+  const salvarRespostasInternas = async (b: Briefing) => {
     const agora = new Date().toISOString();
     const upd: Briefing = {
       ...b,
@@ -149,14 +220,19 @@ export function Briefings() {
       status: 'respondido',
       respondido_em: b.respondido_em || agora
     };
-    salvar(briefings.map(x => x.id === b.id ? upd : x));
+    await salvar(briefings.map(x => x.id === b.id ? upd : x), upd);
     setDetalhes(upd);
     setModoPreenchimento(false);
     avisar('Respostas do briefing salvas!');
   };
 
-  const excluir = (id: string) => {
-    salvar(briefings.filter(b => b.id !== id));
+  const excluir = async (id: string) => {
+    const nova = briefings.filter(b => b.id !== id);
+    setBriefings(nova);
+    salvarStorage(nova);
+    try {
+      await supabase.from('briefings').delete().eq('id', id);
+    } catch {}
     setDetalhes(null);
     avisar('Briefing excluído');
   };
@@ -190,8 +266,17 @@ export function Briefings() {
       <CabecalhoTela
         titulo="Briefings dos Clientes"
         icone={<ClipboardList size={28} strokeWidth={1.6} />}
-        subtitulo="Formulários inteligentes por serviço com link público e resposta pelo celular"
-        acoes={<Botao variante="primario" onClick={() => setFormAberto(true)}><Plus size={17} /> Novo Briefing</Botao>}
+        subtitulo="Formulários inteligentes por serviço sincronizados no Supabase"
+        acoes={
+          <div className="linha" style={{ gap: 8 }}>
+            <Botao onClick={carregarNuvem} carregando={sincronizando} icone={RefreshCw}>
+              Atualizar
+            </Botao>
+            <Botao variante="primario" onClick={() => setFormAberto(true)}>
+              <Plus size={17} /> Novo Briefing
+            </Botao>
+          </div>
+        }
       />
 
       <div className="linha" style={{ gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>

@@ -243,12 +243,29 @@ export async function testarConexaoSupabase(): Promise<{
   }
 }
 
+// Evita que o Supabase entre em pausa por inatividade (Free Tier auto-pause)
+export async function keepAliveSupabase() {
+  if (!supabase) return;
+  try {
+    const ultimoPing = localStorage.getItem('atlas_keepalive_ping');
+    const agora = Date.now();
+    // Executa uma consulta leve a cada 24 horas para manter o projeto sempre ativo
+    if (!ultimoPing || agora - Number(ultimoPing) > 86400000) {
+      await supabase.from('configuracoes').select('id').limit(1);
+      localStorage.setItem('atlas_keepalive_ping', String(agora));
+    }
+  } catch (err) {
+    console.debug('Keep-alive ping:', err);
+  }
+}
+
 // Liga os gatilhos: ao voltar a internet, ao reabrir o app, a cada minuto e em tempo real.
 export function iniciarSync() {
   checarSessao();
-  window.addEventListener('online', () => { atualizar({ online: true }); sincronizar(); });
+  keepAliveSupabase();
+  window.addEventListener('online', () => { atualizar({ online: true }); sincronizar(); keepAliveSupabase(); });
   window.addEventListener('offline', () => atualizar({ online: false }));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { checarSessao(); sincronizar(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { checarSessao(); sincronizar(); keepAliveSupabase(); } });
   setInterval(() => { if (!document.hidden) sincronizar(); }, 60_000);
   if (supabase) {
     supabase.channel('atlas-mudancas')

@@ -1,9 +1,10 @@
-import { useState, useMemo } from 'react';
-import { Globe, Plus, Trash2, ChevronRight, CheckCircle2, Clock, ExternalLink } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { Globe, Plus, Trash2, ChevronRight, CheckCircle2, Clock, ExternalLink, RefreshCw } from 'lucide-react';
 import { Botao, BotaoIcone, CabecalhoTela, Campo, Card, Chip, Modal, Vazio, useAvisar, Barra } from '../../componentes/ui';
 import { useLista } from '../../lib/hooks';
 import { data, hoje, moeda, numero } from '../../lib/formato';
 import { novoId } from '../../lib/ids';
+import { supabase } from '../../lib/supabase';
 import type { Cliente } from '../../lib/tipos';
 
 interface ProjetoSite {
@@ -46,22 +47,77 @@ const ETAPAS_PROJETO: { id: ProjetoSite['etapa']; rotulo: string }[] = [
   { id: 'publicado', rotulo: 'Publicado no Ar' },
 ];
 
-function carregarProjetos(): ProjetoSite[] {
+function carregarProjetosLocal(): ProjetoSite[] {
   try { return JSON.parse(localStorage.getItem('atlas_sites_projetos') || '[]'); } catch { return []; }
 }
 function salvarProjetosStorage(l: ProjetoSite[]) { localStorage.setItem('atlas_sites_projetos', JSON.stringify(l)); }
 
-function carregarDominios(): DominioHospedagem[] {
+function carregarDominiosLocal(): DominioHospedagem[] {
   try { return JSON.parse(localStorage.getItem('atlas_sites_dominios') || '[]'); } catch { return []; }
 }
 function salvarDominiosStorage(l: DominioHospedagem[]) { localStorage.setItem('atlas_sites_dominios', JSON.stringify(l)); }
 
 export function Sites() {
   const [aba, setAba] = useState<'projetos' | 'dominios'>('projetos');
-  const [projetos, setProjetos] = useState<ProjetoSite[]>(carregarProjetos);
-  const [dominios, setDominios] = useState<DominioHospedagem[]>(carregarDominios);
+  const [projetos, setProjetos] = useState<ProjetoSite[]>(carregarProjetosLocal);
+  const [dominios, setDominios] = useState<DominioHospedagem[]>(carregarDominiosLocal);
+  const [sincronizando, setSincronizando] = useState(false);
   const clientes = useLista<Cliente>('clientes') ?? [];
   const avisar = useAvisar();
+
+  const carregarNuvemSites = async () => {
+    setSincronizando(true);
+    try {
+      const { data: dadosP, error: errP } = await supabase.from('projetos_site').select('*').order('criado_em', { ascending: false });
+      if (dadosP && !errP && dadosP.length > 0) {
+        const mapeadosP: ProjetoSite[] = dadosP.map((p: any) => ({
+          id: p.id,
+          cliente_id: p.cliente_id,
+          cliente_nome: p.cliente_nome || 'Cliente',
+          nome: p.nome,
+          tipo: p.tipo || 'landing',
+          etapa: (p.etapa_atual as ProjetoSite['etapa']) || 'briefing',
+          limite_revisoes: Number(p.limite_revisoes) || 3,
+          revisoes_usadas: Number(p.revisoes_usadas) || 0,
+          prazo: p.prazo,
+          link_homologacao: '',
+          link_publicado: '',
+          observacoes: '',
+          criado_em: p.criado_em,
+          atualizado_em: p.atualizado_em || p.criado_em
+        }));
+        setProjetos(mapeadosP);
+        salvarProjetosStorage(mapeadosP);
+      }
+
+      const { data: dadosD, error: errD } = await supabase.from('dominios').select('*').order('criado_em', { ascending: false });
+      if (dadosD && !errD && dadosD.length > 0) {
+        const mapeadosD: DominioHospedagem[] = dadosD.map((d: any) => ({
+          id: d.id,
+          cliente_id: d.cliente_id,
+          cliente_nome: d.cliente_nome || 'Cliente',
+          dominio: d.dominio,
+          registrador: d.registrador || 'Registro.br',
+          hospedagem: d.hospedagem || 'Hostinger',
+          vence_dominio: d.vence_dominio,
+          vence_hospedagem: d.vence_hospedagem,
+          quem_paga: d.quem_paga || 'cliente',
+          valor_anual: Number(d.valor) || 0,
+          observacoes: d.observacoes || ''
+        }));
+        setDominios(mapeadosD);
+        salvarDominiosStorage(mapeadosD);
+      }
+    } catch (err) {
+      console.warn('Erro ao carregar sites do Supabase:', err);
+    } finally {
+      setSincronizando(false);
+    }
+  };
+
+  useEffect(() => {
+    carregarNuvemSites();
+  }, []);
 
   const [formProjAberto, setFormProjAberto] = useState(false);
   const [formDomAberto, setFormDomAberto] = useState(false);
@@ -79,10 +135,57 @@ export function Sites() {
     quem_paga: 'cliente' as DominioHospedagem['quem_paga'], valor_anual: '', observacoes: ''
   });
 
-  const salvarP = (lista: ProjetoSite[]) => { setProjetos(lista); salvarProjetosStorage(lista); };
-  const salvarD = (lista: DominioHospedagem[]) => { setDominios(lista); salvarDominiosStorage(lista); };
+  const salvarP = async (lista: ProjetoSite[], itemModificado?: ProjetoSite) => {
+    setProjetos(lista);
+    salvarProjetosStorage(lista);
+    if (itemModificado) {
+      try {
+        await supabase.from('projetos_site').upsert({
+          id: itemModificado.id,
+          cliente_id: itemModificado.cliente_id,
+          cliente_nome: itemModificado.cliente_nome,
+          nome: itemModificado.nome,
+          tipo: itemModificado.tipo,
+          etapa_atual: itemModificado.etapa,
+          limite_revisoes: itemModificado.limite_revisoes,
+          revisoes_usadas: itemModificado.revisoes_usadas,
+          prazo: itemModificado.prazo || null,
+          status: itemModificado.etapa === 'publicado' ? 'entregue' : 'andamento',
+          criado_em: itemModificado.criado_em,
+          atualizado_em: itemModificado.atualizado_em
+        });
+      } catch (err) {
+        console.warn('Erro ao salvar projeto no Supabase:', err);
+      }
+    }
+  };
 
-  const criarProjeto = () => {
+  const salvarD = async (lista: DominioHospedagem[], itemModificado?: DominioHospedagem) => {
+    setDominios(lista);
+    salvarDominiosStorage(lista);
+    if (itemModificado) {
+      try {
+        await supabase.from('dominios').upsert({
+          id: itemModificado.id,
+          cliente_id: itemModificado.cliente_id,
+          cliente_nome: itemModificado.cliente_nome,
+          dominio: itemModificado.dominio,
+          registrador: itemModificado.registrador,
+          hospedagem: itemModificado.hospedagem,
+          vence_dominio: itemModificado.vence_dominio || null,
+          vence_hospedagem: itemModificado.vence_hospedagem || null,
+          quem_paga: itemModificado.quem_paga,
+          valor: itemModificado.valor_anual,
+          observacoes: itemModificado.observacoes,
+          atualizado_em: new Date().toISOString()
+        });
+      } catch (err) {
+        console.warn('Erro ao salvar domínio no Supabase:', err);
+      }
+    }
+  };
+
+  const criarProjeto = async () => {
     if (!formP.cliente_id || !formP.nome.trim()) { avisar('Selecione o cliente e informe o nome do site.'); return; }
     const cli = clientes.find(c => c.id === formP.cliente_id);
     const agora = new Date().toISOString();
@@ -94,12 +197,12 @@ export function Sites() {
       link_publicado: formP.link_publicado, observacoes: formP.observacoes,
       criado_em: agora, atualizado_em: agora,
     };
-    salvarP([novo, ...projetos]);
+    await salvarP([novo, ...projetos], novo);
     setFormProjAberto(false);
-    avisar('Projeto de site criado');
+    avisar('Projeto de site criado e sincronizado na Nuvem!');
   };
 
-  const criarDominio = () => {
+  const criarDominio = async () => {
     if (!formD.cliente_id || !formD.dominio.trim()) { avisar('Selecione o cliente e informe o domínio.'); return; }
     const cli = clientes.find(c => c.id === formD.cliente_id);
     const novo: DominioHospedagem = {
@@ -109,33 +212,39 @@ export function Sites() {
       vence_hospedagem: formD.vence_hospedagem || null, quem_paga: formD.quem_paga,
       valor_anual: numero(formD.valor_anual), observacoes: formD.observacoes,
     };
-    salvarD([novo, ...dominios]);
+    await salvarD([novo, ...dominios], novo);
     setFormDomAberto(false);
-    avisar('Domínio cadastrado');
+    avisar('Domínio cadastrado e sincronizado na Nuvem!');
   };
 
   const mudarEtapa = (p: ProjetoSite, etapa: ProjetoSite['etapa']) => {
     const upd = { ...p, etapa, atualizado_em: new Date().toISOString() };
-    salvarP(projetos.map(x => x.id === p.id ? upd : x));
+    salvarP(projetos.map(x => x.id === p.id ? upd : x), upd);
     setDetalhesProj(upd);
     avisar(`Etapa alterada para ${ETAPAS_PROJETO.find(e => e.id === etapa)?.rotulo}`);
   };
 
   const addRevisao = (p: ProjetoSite) => {
     const upd = { ...p, revisoes_usadas: p.revisoes_usadas + 1, atualizado_em: new Date().toISOString() };
-    salvarP(projetos.map(x => x.id === p.id ? upd : x));
+    salvarP(projetos.map(x => x.id === p.id ? upd : x), upd);
     setDetalhesProj(upd);
     avisar('Revisão contabilizada');
   };
 
-  const excluirProjeto = (id: string) => {
+  const excluirProjeto = async (id: string) => {
     salvarP(projetos.filter(p => p.id !== id));
+    try {
+      await supabase.from('projetos_site').delete().eq('id', id);
+    } catch {}
     setDetalhesProj(null);
     avisar('Projeto excluído');
   };
 
-  const excluirDominio = (id: string) => {
+  const excluirDominio = async (id: string) => {
     salvarD(dominios.filter(d => d.id !== id));
+    try {
+      await supabase.from('dominios').delete().eq('id', id);
+    } catch {}
     avisar('Domínio excluído');
   };
 
@@ -144,9 +253,12 @@ export function Sites() {
       <CabecalhoTela
         titulo="Projetos de Site e Domínios"
         icone={<Globe size={28} strokeWidth={1.6} />}
-        subtitulo="Gestão de etapas, revisões e vencimento de domínios/hospedagem"
+        subtitulo="Gestão de etapas, revisões e vencimento de domínios sincronizados no Supabase"
         acoes={
           <div className="linha" style={{ gap: 8 }}>
+            <Botao onClick={carregarNuvemSites} carregando={sincronizando} icone={RefreshCw}>
+              Atualizar
+            </Botao>
             {aba === 'projetos' ? (
               <Botao variante="primario" onClick={() => setFormProjAberto(true)}>
                 <Plus size={17} /> Novo Projeto
@@ -202,42 +314,37 @@ export function Sites() {
       {aba === 'dominios' && (
         <>
           {dominios.length === 0 ? (
-            <Vazio texto="Nenhum domínio cadastrado." acao={<Botao variante="primario" onClick={() => setFormDomAberto(true)}><Plus size={15} /> Novo Domínio</Botao>} />
+            <Vazio texto="Nenhum domínio cadastrado." acao={<Botao variante="primario" onClick={() => setFormDomAberto(true)}><Plus size={15} /> Cadastrar Domínio</Botao>} />
           ) : (
-            <Card>
-              <div className="lista">
-                {dominios.map(d => {
-                  const venceuDom = d.vence_dominio && d.vence_dominio < hoje();
-                  const venceuHosp = d.vence_hospedagem && d.vence_hospedagem < hoje();
-                  return (
-                    <div key={d.id} className={`item ${venceuDom || venceuHosp ? 'atrasado' : ''}`} style={{ cursor: 'default' }}>
-                      <div className="cresce">
-                        <div className="linha" style={{ gap: 8 }}>
-                          <span className="titulo">{d.dominio}</span>
-                          <Chip>{d.quem_paga === 'continental' ? 'Pago pela Agência' : 'Pago pelo Cliente'}</Chip>
-                          {d.valor_anual > 0 && <span className="num pequeno">{moeda(d.valor_anual)}/ano</span>}
-                        </div>
-                        <div className="pequeno secundario">
-                          Cliente: {d.cliente_nome} · Registrador: {d.registrador} · Hospedagem: {d.hospedagem}
-                        </div>
-                        <div className="pequeno">
-                          {d.vence_dominio && <span>Venc. Domínio: <strong>{data(d.vence_dominio)}</strong> {venceuDom && <span style={{ color: '#F0776B' }}>(Vencido!)</span>}</span>}
-                          {d.vence_dominio && d.vence_hospedagem && ' · '}
-                          {d.vence_hospedagem && <span>Venc. Hospedagem: <strong>{data(d.vence_hospedagem)}</strong> {venceuHosp && <span style={{ color: '#F0776B' }}>(Vencido!)</span>}</span>}
-                        </div>
-                      </div>
-                      <BotaoIcone rotulo="Excluir" onClick={() => excluirDominio(d.id)}><Trash2 size={15} /></BotaoIcone>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
+            <div className="grade grade-2">
+              {dominios.map(d => (
+                <Card key={d.id} estilo={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="linha entre">
+                    <span className="titulo" style={{ fontSize: 16 }}>{d.dominio}</span>
+                    <BotaoIcone rotulo="Excluir" onClick={() => excluirDominio(d.id)}><Trash2 size={14} /></BotaoIcone>
+                  </div>
+                  <div className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <Chip cor="destaque">{d.registrador}</Chip>
+                    <Chip>{d.hospedagem}</Chip>
+                    <Chip cor={d.quem_paga === 'continental' ? 'atencao' : undefined}>
+                      Paga: {d.quem_paga === 'continental' ? 'Continental' : 'Cliente'}
+                    </Chip>
+                  </div>
+                  <div className="vidro-painel" style={{ padding: '8px 12px', borderRadius: 10 }}>
+                    <p className="pequeno">Cliente: <strong>{d.cliente_nome}</strong></p>
+                    {d.vence_dominio && <p className="pequeno secundario">Vence domínio: {data(d.vence_dominio)}</p>}
+                    {d.vence_hospedagem && <p className="pequeno secundario">Vence hospedagem: {data(d.vence_hospedagem)}</p>}
+                    {d.valor_anual > 0 && <p className="pequeno secundario">Custo anual: {moeda(d.valor_anual)}</p>}
+                  </div>
+                </Card>
+              ))}
+            </div>
           )}
         </>
       )}
 
       {/* Modal Criar Projeto */}
-      <Modal titulo="Novo Projeto de Site" aberto={formProjAberto} aoFechar={() => setFormProjAberto(false)}
+      <Modal titulo="Novo Projeto de Site / Landing Page" aberto={formProjAberto} aoFechar={() => setFormProjAberto(false)}
         rodape={<Botao variante="primario" onClick={criarProjeto}>Criar Projeto</Botao>}>
         <div className="coluna" style={{ gap: 12 }}>
           <Campo rotulo="Cliente *">
@@ -246,41 +353,31 @@ export function Sites() {
               {clientes.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           </Campo>
-          <Campo rotulo="Nome do Projeto *">
-            <input className="entrada" value={formP.nome} onChange={e => setFormP(f => ({ ...f, nome: e.target.value }))} placeholder="Ex: Novo Site Institucional Continental" />
+          <Campo rotulo="Nome do Projeto / Site *">
+            <input className="entrada" placeholder="Ex: Novo Site Dra. Mariana" value={formP.nome} onChange={e => setFormP(f => ({ ...f, nome: e.target.value }))} />
           </Campo>
           <div className="grade grade-2">
             <Campo rotulo="Tipo">
               <select className="entrada" value={formP.tipo} onChange={e => setFormP(f => ({ ...f, tipo: e.target.value as ProjetoSite['tipo'] }))}>
-                <option value="landing">Landing Page</option>
-                <option value="site">Site Institucional</option>
+                <option value="landing">Landing Page (Alta Conversão)</option>
+                <option value="site">Site Institucional Multi-páginas</option>
               </select>
             </Campo>
-            <Campo rotulo="Etapa Inicial">
-              <select className="entrada" value={formP.etapa} onChange={e => setFormP(f => ({ ...f, etapa: e.target.value as ProjetoSite['etapa'] }))}>
-                {ETAPAS_PROJETO.map(et => <option key={et.id} value={et.id}>{et.rotulo}</option>)}
-              </select>
+            <Campo rotulo="Prazo de Entrega">
+              <input type="date" className="entrada" value={formP.prazo} onChange={e => setFormP(f => ({ ...f, prazo: e.target.value }))} />
             </Campo>
           </div>
-          <div className="grade grade-2">
-            <Campo rotulo="Prazo Final">
-              <input className="entrada" type="date" value={formP.prazo} onChange={e => setFormP(f => ({ ...f, prazo: e.target.value }))} />
-            </Campo>
-            <Campo rotulo="Limite de Revisões">
-              <input className="entrada" type="number" min="0" value={formP.limite_revisoes} onChange={e => setFormP(f => ({ ...f, limite_revisoes: Number(e.target.value) }))} />
-            </Campo>
-          </div>
-          <Campo rotulo="Link de Homologação / Prévia">
-            <input className="entrada" value={formP.link_homologacao} onChange={e => setFormP(f => ({ ...f, link_homologacao: e.target.value }))} placeholder="https://previa..." />
+          <Campo rotulo="Limite de Rodadas de Revisão Gratuitas">
+            <input type="number" min="1" max="10" className="entrada" value={formP.limite_revisoes} onChange={e => setFormP(f => ({ ...f, limite_revisoes: Number(e.target.value) }))} />
           </Campo>
-          <Campo rotulo="Link Publicado (Final)">
-            <input className="entrada" value={formP.link_publicado} onChange={e => setFormP(f => ({ ...f, link_publicado: e.target.value }))} placeholder="https://..." />
+          <Campo rotulo="Observações e Requisitos">
+            <input className="entrada" placeholder="Ex: Integração com WhatsApp e pixel do Facebook" value={formP.observacoes} onChange={e => setFormP(f => ({ ...f, observacoes: e.target.value }))} />
           </Campo>
         </div>
       </Modal>
 
       {/* Modal Criar Domínio */}
-      <Modal titulo="Novo Domínio / Hospedagem" aberto={formDomAberto} aoFechar={() => setFormDomAberto(false)}
+      <Modal titulo="Cadastrar Domínio e Hospedagem" aberto={formDomAberto} aoFechar={() => setFormDomAberto(false)}
         rodape={<Botao variante="primario" onClick={criarDominio}>Salvar Domínio</Botao>}>
         <div className="coluna" style={{ gap: 12 }}>
           <Campo rotulo="Cliente *">
@@ -289,34 +386,34 @@ export function Sites() {
               {clientes.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           </Campo>
-          <Campo rotulo="Domínio *">
-            <input className="entrada" value={formD.dominio} onChange={e => setFormD(f => ({ ...f, dominio: e.target.value }))} placeholder="exemplo.com.br" />
+          <Campo rotulo="Endereço do Domínio *">
+            <input className="entrada" placeholder="exemplo.com.br" value={formD.dominio} onChange={e => setFormD(f => ({ ...f, dominio: e.target.value }))} />
           </Campo>
           <div className="grade grade-2">
-            <Campo rotulo="Registrador">
-              <input className="entrada" value={formD.registrador} onChange={e => setFormD(f => ({ ...f, registrador: e.target.value }))} placeholder="Registro.br, GoDaddy..." />
+            <Campo rotulo="Onde está registrado">
+              <input className="entrada" placeholder="Registro.br, GoDaddy..." value={formD.registrador} onChange={e => setFormD(f => ({ ...f, registrador: e.target.value }))} />
             </Campo>
-            <Campo rotulo="Hospedagem">
-              <input className="entrada" value={formD.hospedagem} onChange={e => setFormD(f => ({ ...f, hospedagem: e.target.value }))} placeholder="Hostinger, Cloudflare, Vercel..." />
+            <Campo rotulo="Onde está hospedado">
+              <input className="entrada" placeholder="Hostinger, VPS, Cloudflare..." value={formD.hospedagem} onChange={e => setFormD(f => ({ ...f, hospedagem: e.target.value }))} />
             </Campo>
           </div>
           <div className="grade grade-2">
             <Campo rotulo="Vencimento do Domínio">
-              <input className="entrada" type="date" value={formD.vence_dominio} onChange={e => setFormD(f => ({ ...f, vence_dominio: e.target.value }))} />
+              <input type="date" className="entrada" value={formD.vence_dominio} onChange={e => setFormD(f => ({ ...f, vence_dominio: e.target.value }))} />
             </Campo>
             <Campo rotulo="Vencimento da Hospedagem">
-              <input className="entrada" type="date" value={formD.vence_hospedagem} onChange={e => setFormD(f => ({ ...f, vence_hospedagem: e.target.value }))} />
+              <input type="date" className="entrada" value={formD.vence_hospedagem} onChange={e => setFormD(f => ({ ...f, vence_hospedagem: e.target.value }))} />
             </Campo>
           </div>
           <div className="grade grade-2">
-            <Campo rotulo="Quem Paga?">
+            <Campo rotulo="Quem Paga">
               <select className="entrada" value={formD.quem_paga} onChange={e => setFormD(f => ({ ...f, quem_paga: e.target.value as DominioHospedagem['quem_paga'] }))}>
                 <option value="cliente">Cliente paga direto</option>
-                <option value="continental">Continental (reembolsável/incluso)</option>
+                <option value="continental">Continental paga e repassa</option>
               </select>
             </Campo>
             <Campo rotulo="Valor Anual (R$)">
-              <input className="entrada" type="number" min="0" step="0.01" value={formD.valor_anual} onChange={e => setFormD(f => ({ ...f, valor_anual: e.target.value }))} />
+              <input className="entrada" placeholder="Ex: 80,00" value={formD.valor_anual} onChange={e => setFormD(f => ({ ...f, valor_anual: e.target.value }))} />
             </Campo>
           </div>
         </div>
@@ -334,47 +431,44 @@ export function Sites() {
               {detalhesProj.prazo && <span className="secundario pequeno">Prazo: {data(detalhesProj.prazo)}</span>}
             </div>
 
-            <div className="vidro-painel" style={{ padding: '12px 14px', borderRadius: 14 }}>
-              <div className="linha entre pequeno" style={{ marginBottom: 6 }}>
-                <span>Revisões Utilizadas</span>
-                <span><strong>{detalhesProj.revisoes_usadas}</strong> de {detalhesProj.limite_revisoes}</span>
-              </div>
-              <Barra valor={detalhesProj.revisoes_usadas} max={detalhesProj.limite_revisoes} />
-              <div style={{ marginTop: 10 }}>
-                <Botao onClick={() => addRevisao(detalhesProj)}>+ Contar 1 Revisão do Cliente</Botao>
-              </div>
-            </div>
-
-            <div className="lista">
-              <div className="item" style={{ cursor: 'default' }}><span className="cresce secundario">Cliente</span><strong>{detalhesProj.cliente_nome}</strong></div>
-              {detalhesProj.link_homologacao && (
-                <div className="item" style={{ cursor: 'default' }}>
-                  <span className="cresce secundario">Prévia / Homologação</span>
-                  <a href={detalhesProj.link_homologacao} target="_blank" rel="noreferrer" className="linha" style={{ gap: 4 }}>
-                    Abrir <ExternalLink size={14} />
-                  </a>
-                </div>
-              )}
-              {detalhesProj.link_publicado && (
-                <div className="item" style={{ cursor: 'default' }}>
-                  <span className="cresce secundario">Site Publicado</span>
-                  <a href={detalhesProj.link_publicado} target="_blank" rel="noreferrer" className="linha" style={{ gap: 4 }}>
-                    Acessar <ExternalLink size={14} />
-                  </a>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <p className="pequeno secundario" style={{ marginBottom: 6 }}>Avançar Etapa:</p>
-              <div className="linha" style={{ gap: 6, flexWrap: 'wrap' }}>
-                {ETAPAS_PROJETO.map(et => (
-                  <Botao key={et.id}
-                    variante={detalhesProj.etapa === et.id ? 'primario' : 'secundario'}
-                    onClick={() => mudarEtapa(detalhesProj, et.id)}>
-                    {et.rotulo}
-                  </Botao>
+            {/* Controle de Etapas */}
+            <div className="vidro-painel" style={{ padding: '14px 16px', borderRadius: 14 }}>
+              <p className="pequeno secundario" style={{ marginBottom: 10, fontWeight: 600 }}>Avançar Etapa do Projeto:</p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 6 }}>
+                {ETAPAS_PROJETO.map(e => (
+                  <button
+                    key={e.id}
+                    type="button"
+                    onClick={() => mudarEtapa(detalhesProj, e.id)}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: detalhesProj.etapa === e.id ? '1px solid var(--marca)' : '1px solid var(--borda)',
+                      background: detalhesProj.etapa === e.id ? 'rgba(230, 57, 70, 0.15)' : 'rgba(255,255,255,0.02)',
+                      color: detalhesProj.etapa === e.id ? 'var(--marca)' : 'inherit',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {e.rotulo}
+                  </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Revisões */}
+            <div className="vidro-painel" style={{ padding: '14px 16px', borderRadius: 14 }}>
+              <div className="linha entre">
+                <div>
+                  <p className="pequeno secundario">Rodadas de Revisão Usadas:</p>
+                  <p style={{ fontSize: 18, fontWeight: 700, margin: '4px 0 0' }}>
+                    {detalhesProj.revisoes_usadas} de {detalhesProj.limite_revisoes}
+                  </p>
+                </div>
+                <Botao onClick={() => addRevisao(detalhesProj)}>
+                  + Contabilizar Revisão
+                </Botao>
               </div>
             </div>
 

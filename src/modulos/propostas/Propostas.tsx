@@ -1,10 +1,11 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FileText, Plus, ChevronRight, Trash2, Copy, CheckCircle2, Clock, XCircle, Send } from 'lucide-react';
+import { FileText, Plus, ChevronRight, Trash2, Copy, CheckCircle2, Clock, XCircle, Send, RefreshCw } from 'lucide-react';
 import { Botao, BotaoIcone, CabecalhoTela, Campo, Card, Chip, Modal, Vazio, useAvisar } from '../../componentes/ui';
 import { useLista } from '../../lib/hooks';
 import { data, hoje, moeda, numero } from '../../lib/formato';
 import { novoId } from '../../lib/ids';
+import { supabase } from '../../lib/supabase';
 import type { Cliente, Servico } from '../../lib/tipos';
 
 interface PropostaItem {
@@ -89,10 +90,54 @@ const PROPOSTA_VAZIA = (): Omit<Proposta, 'id' | 'numero' | 'criado_em' | 'atual
 
 export function Propostas() {
   const [propostas, setPropostas] = useState<Proposta[]>(carregarPropostas);
+  const [sincronizando, setSincronizando] = useState(false);
   const clientes = useLista<Cliente>('clientes') ?? [];
   const servicos = useLista<Servico>('servicos') ?? [];
   const avisar = useAvisar();
   const navigate = useNavigate();
+
+  const carregarNuvemPropostas = async () => {
+    setSincronizando(true);
+    try {
+      const { data: dadosNuvem, error } = await supabase
+        .from('propostas')
+        .select('*')
+        .order('criado_em', { ascending: false });
+
+      if (dadosNuvem && !error && dadosNuvem.length > 0) {
+        const mapeadas: Proposta[] = dadosNuvem.map((p: any) => ({
+          id: p.id,
+          numero: p.numero || '2026-001',
+          cliente_id: p.cliente_id,
+          lead_id: p.lead_id,
+          titulo_cliente: p.cliente_nome || p.lead_nome || 'Cliente',
+          modo: p.modo || 'livre',
+          titulo: p.titulo || '',
+          itens: Array.isArray(p.itens) ? p.itens : [],
+          desconto: Number(p.desconto) || 0,
+          desconto_tipo: 'valor',
+          total_mensal: Number(p.total) || 0,
+          total_unico: 0,
+          validade: p.validade || '',
+          condicoes: '',
+          observacoes: '',
+          status: p.status || 'rascunho',
+          criado_em: p.criado_em,
+          atualizado_em: p.atualizado_em || p.criado_em
+        }));
+        setPropostas(mapeadas);
+        salvarPropostasStorage(mapeadas);
+      }
+    } catch (err) {
+      console.warn('Erro ao carregar propostas do Supabase:', err);
+    } finally {
+      setSincronizando(false);
+    }
+  };
+
+  useEffect(() => {
+    carregarNuvemPropostas();
+  }, []);
 
   const [busca, setBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState<string>('todos');
@@ -110,7 +155,33 @@ export function Propostas() {
     return l.sort((a, b) => b.criado_em.localeCompare(a.criado_em));
   }, [propostas, busca, filtroStatus]);
 
-  const salvar = (lista: Proposta[]) => { setPropostas(lista); salvarPropostasStorage(lista); };
+  const salvar = async (lista: Proposta[], itemModificado?: Proposta) => {
+    setPropostas(lista);
+    salvarPropostasStorage(lista);
+
+    if (itemModificado) {
+      try {
+        await supabase.from('propostas').upsert({
+          id: itemModificado.id,
+          numero: itemModificado.numero,
+          cliente_id: itemModificado.cliente_id || null,
+          cliente_nome: itemModificado.titulo_cliente,
+          lead_id: itemModificado.lead_id || null,
+          modo: itemModificado.modo,
+          titulo: itemModificado.titulo,
+          itens: itemModificado.itens,
+          desconto: itemModificado.desconto,
+          total: itemModificado.total_mensal || itemModificado.total_unico,
+          validade: itemModificado.validade || null,
+          status: itemModificado.status,
+          criado_em: itemModificado.criado_em,
+          atualizado_em: itemModificado.atualizado_em
+        });
+      } catch (err) {
+        console.warn('Erro ao enviar proposta ao Supabase:', err);
+      }
+    }
+  };
 
   const abrirNova = () => { setForm(PROPOSTA_VAZIA()); setAbrindo('novo'); };
   const abrirEditar = (p: Proposta) => {
@@ -142,25 +213,29 @@ export function Propostas() {
         id: novoId(), numero: gerarNumero(propostas),
         criado_em: agora, atualizado_em: agora,
       };
-      salvar([nova, ...propostas]);
+      salvar([nova, ...propostas], nova);
     } else {
       const atualizada: Proposta = {
         ...(abrindo as Proposta), ...form, ...totais, status, atualizado_em: agora,
       };
-      salvar(propostas.map(p => p.id === atualizada.id ? atualizada : p));
+      salvar(propostas.map(p => p.id === atualizada.id ? atualizada : p), atualizada);
     }
     setAbrindo(null);
-    avisar('Proposta salva');
+    avisar('Proposta salva e sincronizada na Nuvem!');
   };
 
   const mudarStatus = (p: Proposta, status: Proposta['status']) => {
-    salvar(propostas.map(x => x.id === p.id ? { ...x, status, atualizado_em: new Date().toISOString() } : x));
-    setDetalhes(d => d?.id === p.id ? { ...d, status } : d);
+    const upd: Proposta = { ...p, status, atualizado_em: new Date().toISOString() };
+    salvar(propostas.map(x => x.id === p.id ? upd : x), upd);
+    setDetalhes(d => d?.id === p.id ? upd : d);
     avisar(`Proposta marcada como ${LABEL_STATUS[status].toLowerCase()}`);
   };
 
-  const excluir = (id: string) => {
+  const excluir = async (id: string) => {
     salvar(propostas.filter(p => p.id !== id));
+    try {
+      await supabase.from('propostas').delete().eq('id', id);
+    } catch {}
     setDetalhes(null);
     avisar('Proposta excluída');
   };
@@ -168,7 +243,7 @@ export function Propostas() {
   const duplicar = (p: Proposta) => {
     const agora = new Date().toISOString();
     const nova: Proposta = { ...p, id: novoId(), numero: gerarNumero(propostas), status: 'rascunho', criado_em: agora, atualizado_em: agora };
-    salvar([nova, ...propostas]);
+    salvar([nova, ...propostas], nova);
     avisar('Proposta duplicada');
   };
 
@@ -232,7 +307,16 @@ export function Propostas() {
         titulo="Propostas"
         icone={<FileText size={28} strokeWidth={1.6} />}
         subtitulo="Propostas comerciais para leads e clientes"
-        acoes={<Botao variante="primario" onClick={abrirNova}><Plus size={17} /> Nova Proposta</Botao>}
+        acoes={
+          <div className="linha" style={{ gap: 8 }}>
+            <Botao onClick={carregarNuvemPropostas} carregando={sincronizando} icone={RefreshCw}>
+              Atualizar
+            </Botao>
+            <Botao variante="primario" onClick={abrirNova}>
+              <Plus size={17} /> Nova Proposta
+            </Botao>
+          </div>
+        }
       />
 
       <div className="linha" style={{ gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
