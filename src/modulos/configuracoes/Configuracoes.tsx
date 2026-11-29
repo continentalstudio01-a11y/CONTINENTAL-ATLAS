@@ -632,13 +632,21 @@ function Dados() {
         {s.erro && <p className="faixa negativo" style={{ marginBottom: 10 }}>{s.erro}</p>}
       </Card>
 
-      {/* ============ BACKUP ============ */}
-      <Card titulo="Backup">
-        <p className="secundario" style={{ marginBottom: 14 }}>Baixe uma cópia completa dos seus dados.</p>
-        <div className="linha">
-          <Botao icone={<Download size={16} />} onClick={baixarBackupJSON}>Baixar backup completo</Botao>
-          <Botao icone={<Download size={16} />} onClick={baixarBackupExcel}>Baixar em Excel</Botao>
-          <label className="btn btn-fantasma" style={{ cursor: 'pointer' }}><Upload size={16} /> Restaurar backup
+      {/* ============ BACKUP GERAL ============ */}
+      <Card titulo="🛡️ Backup Geral & Segurança dos Dados">
+        <p className="secundario" style={{ marginBottom: 14, fontSize: 13, lineHeight: 1.5 }}>
+          Seus dados já estão salvos e sincronizados no banco de dados na Nuvem (Supabase).
+          Aqui você pode baixar um backup offline instantâneo contendo 100% dos seus Clientes, Leads do Funil, Tarefas, Agenda, Lançamentos Financeiros, Contratos e Propostas.
+        </p>
+        <div className="linha" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <Botao variante="primario" icone={<Download size={16} />} onClick={baixarBackupJSON}>
+            📥 Baixar Backup Completo (JSON)
+          </Botao>
+          <Botao icone={<Download size={16} />} onClick={baixarBackupExcel}>
+            📊 Baixar Planilha Geral (Excel)
+          </Botao>
+          <label className="btn btn-secundario vidro-pilula" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Upload size={16} /> Restaurar Arquivo de Backup
             <input type="file" accept="application/json,.json" hidden onChange={(e) => { restaurar(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
         </div>

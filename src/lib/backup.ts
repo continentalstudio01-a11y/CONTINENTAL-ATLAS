@@ -7,7 +7,16 @@ import { agendarSync } from './sync';
 export async function montarBackup() {
   const tabelas: Record<string, unknown[]> = {};
   for (const nome of TABELAS_SYNC) tabelas[nome] = await tabela(nome).toArray();
-  return { sistema: 'Continental Atlas', versao: 1, exportado_em: agora(), tabelas };
+
+  // Inclui também os dados de módulos complementares do Atlas
+  try { tabelas['propostas'] = JSON.parse(localStorage.getItem('atlas_propostas') || '[]'); } catch {}
+  try { tabelas['contratos'] = JSON.parse(localStorage.getItem('atlas_contratos') || '[]'); } catch {}
+  try { tabelas['briefings'] = JSON.parse(localStorage.getItem('atlas_briefings') || '[]'); } catch {}
+  try { tabelas['sites_projetos'] = JSON.parse(localStorage.getItem('atlas_sites_projetos') || '[]'); } catch {}
+  try { tabelas['sites_dominios'] = JSON.parse(localStorage.getItem('atlas_sites_dominios') || '[]'); } catch {}
+  try { tabelas['cofre'] = JSON.parse(localStorage.getItem('atlas_cofre') || '[]'); } catch {}
+
+  return { sistema: 'Continental Atlas', versao: 2, exportado_em: agora(), tabelas };
 }
 
 export async function baixarBackupJSON() {
@@ -46,6 +55,17 @@ export async function restaurarBackup(arquivo: File): Promise<number> {
       }
     });
   }
+
+  // Restaura módulos complementares caso estejam no arquivo
+  try {
+    if (Array.isArray(b.tabelas['propostas'])) localStorage.setItem('atlas_propostas', JSON.stringify(b.tabelas['propostas']));
+    if (Array.isArray(b.tabelas['contratos'])) localStorage.setItem('atlas_contratos', JSON.stringify(b.tabelas['contratos']));
+    if (Array.isArray(b.tabelas['briefings'])) localStorage.setItem('atlas_briefings', JSON.stringify(b.tabelas['briefings']));
+    if (Array.isArray(b.tabelas['sites_projetos'])) localStorage.setItem('atlas_sites_projetos', JSON.stringify(b.tabelas['sites_projetos']));
+    if (Array.isArray(b.tabelas['sites_dominios'])) localStorage.setItem('atlas_sites_dominios', JSON.stringify(b.tabelas['sites_dominios']));
+    if (Array.isArray(b.tabelas['cofre'])) localStorage.setItem('atlas_cofre', JSON.stringify(b.tabelas['cofre']));
+  } catch {}
+
   agendarSync();
   return total;
 }

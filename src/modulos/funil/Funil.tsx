@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Filter, Plus, MessageCircle, User, ChevronRight, Clock, Trash2, ArrowRight, Calendar, CalendarPlus, PhoneCall, RefreshCw } from 'lucide-react';
+import { Filter, Plus, MessageCircle, User, ChevronRight, Clock, Trash2, ArrowRight, Calendar, CalendarPlus, PhoneCall, RefreshCw, Sparkles, Send, Copy, CheckCircle2 } from 'lucide-react';
 import { Botao, BotaoIcone, CabecalhoTela, Campo, Card, Chip, Modal, Vazio, AssistenteTexto, useAvisar } from '../../componentes/ui';
 import { data, hoje, moeda, numero, somarDias } from '../../lib/formato';
 import { novoId } from '../../lib/ids';
@@ -360,6 +360,10 @@ export function Funil() {
   const [form, setForm] = useState(LEAD_VAZIO());
   const dragging = useRef<string | null>(null);
 
+  // Copilot de Mensagens e Transição para Fechado
+  const [copilotLead, setCopilotLead] = useState<Lead | null>(null);
+  const [leadFechadoModal, setLeadFechadoModal] = useState<Lead | null>(null);
+
   // Agendamento de Retorno / Ligar para o Lead
   const [abaVisualizacao, setAbaVisualizacao] = useState<'kanban' | 'retornos'>('kanban');
   const [agendandoRetorno, setAgendandoRetorno] = useState<Lead | null>(null);
@@ -488,6 +492,9 @@ export function Funil() {
     const upd: Lead = { ...lead, etapa, atualizado_em: new Date().toISOString() };
     salvar(leads.map(l => l.id === lead.id ? upd : l), upd);
     avisar(`Movido para ${ETAPAS.find(e => e.id === etapa)?.rotulo}`);
+    if (etapa === 'fechado') {
+      setLeadFechadoModal(upd);
+    }
   };
 
   const confirmarPerda = () => {
@@ -523,9 +530,62 @@ export function Funil() {
   };
 
   const whatsapp = (lead: Lead) => {
-    const tel = (lead.whatsapp || lead.telefone).replace(/\D/g, '');
+    const tel = (lead.whatsapp || lead.telefone || '').replace(/\D/g, '');
     if (tel) window.open(`https://wa.me/55${tel}`, '_blank');
     else avisar('Lead sem telefone cadastrado.');
+  };
+
+  const getModelosMensagem = (l: Lead) => [
+    {
+      titulo: 'Primeiro Contato / Apresentação',
+      icone: '👋',
+      texto: `Olá ${l.nome}, tudo bem? Sou o Lucas da Continental MKT!\n\nVi a atuação da ${l.empresa || 'sua empresa'} no segmento de ${l.nicho || 'mercado'} e identifiquei uma excelente oportunidade para acelerar a captação de clientes qualificados através de anúncios estratégicos no Google e Meta Ads.\n\nTeria 5 minutinhos hoje ou amanhã para trocarmos uma ideia rápida?`
+    },
+    {
+      titulo: 'Confirmação de Reunião Marcada',
+      icone: '📅',
+      texto: `Olá ${l.nome}! Passando para confirmar nosso alinhamento agendado.\n\nQualquer imprevisto com o horário é só me avisar por aqui. Até breve!`
+    },
+    {
+      titulo: 'Follow-up de Proposta Comercial',
+      icone: '📄',
+      texto: `Olá ${l.nome}, tudo bem por aí?\n\nConseguiu avaliar a proposta comercial que preparamos para a ${l.empresa || 'sua empresa'}? Ficou alguma dúvida sobre o investimento de ${l.valor_estimado ? moeda(l.valor_estimado) + '/mês' : 'nossos pacotes'} ou os serviços incluídos? Estou à disposição para alinharmos!`
+    },
+    {
+      titulo: 'Quebra de Objeção (Preço / Orçamento)',
+      icone: '💡',
+      texto: `Oi ${l.nome}, compreendo totalmente!\n\nNosso tráfego pago foi estruturado justamente para se pagar com folga logo nos primeiros 30 dias com as vendas geradas. O que acha de ajustarmos o escopo inicial para caber com folga no orçamento atual da ${l.empresa || 'empresa'}?`
+    },
+    {
+      titulo: 'Reativação de Lead Antigo',
+      icone: '🚀',
+      texto: `Oi ${l.nome}, tudo bem?\n\nLembrei da ${l.empresa || 'sua empresa'} hoje com uma estratégia nova de anúncios de alta conversão que estamos aplicando no nicho de ${l.nicho || 'serviços'}. Gostaria de dar uma olhada nos resultados?`
+    }
+  ];
+
+  const dispararMensagemCopilot = (l: Lead, titulo: string, texto: string) => {
+    const tel = (l.whatsapp || l.telefone || '').replace(/\D/g, '');
+    if (!tel) {
+      avisar('Lead não possui telefone/WhatsApp cadastrado.');
+      return;
+    }
+    const url = `https://wa.me/55${tel}?text=${encodeURIComponent(texto)}`;
+    window.open(url, '_blank');
+
+    const agora = new Date().toISOString();
+    const novaInter: LeadInteracao = {
+      id: novoId(),
+      lead_id: sanitizarId(l.id),
+      tipo: 'whatsapp',
+      descricao: `💬 Enviado modelo: "${titulo}" via WhatsApp`,
+      data: agora,
+      criado_em: agora,
+      atualizado_em: agora,
+      excluido: false
+    };
+    salvarInter([novaInter, ...interacoes], novaInter);
+    setCopilotLead(null);
+    avisar('WhatsApp aberto e interação registrada!');
   };
 
   // Drag and Drop
@@ -656,6 +716,9 @@ export function Funil() {
                           </button>
 
                           <div className="linha" style={{ gap: 4 }}>
+                            <BotaoIcone rotulo="Copilot de Mensagens" onClick={() => setCopilotLead(lead)}>
+                              <Sparkles size={14} />
+                            </BotaoIcone>
                             <BotaoIcone rotulo="WhatsApp" onClick={() => whatsapp(lead)}>
                               <MessageCircle size={14} />
                             </BotaoIcone>
@@ -873,6 +936,7 @@ export function Funil() {
             {/* Ações */}
             <div className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
               <Botao onClick={() => whatsapp(leadSelecionado)}><MessageCircle size={14} /> WhatsApp</Botao>
+              <Botao onClick={() => { setDetalhesId(null); setCopilotLead(leadSelecionado); }}><Sparkles size={14} /> Copilot WhatsApp</Botao>
               <Botao onClick={() => abrirModalRetorno(leadSelecionado)}><CalendarPlus size={14} /> Agendar Retorno</Botao>
               <Botao onClick={() => { setDetalhesId(null); abrirEditar(leadSelecionado); }}><User size={14} /> Editar</Botao>
               {leadSelecionado.etapa === 'fechado' && (
@@ -956,6 +1020,70 @@ export function Funil() {
         <Campo rotulo="Por que este lead foi perdido?">
           <textarea className="entrada" rows={3} value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Ex: Preço alto, foi para concorrente, não tinha budget..." autoFocus />
         </Campo>
+      </Modal>
+
+      {/* Modal Copilot WhatsApp */}
+      <Modal titulo={`Copilot de Mensagens WhatsApp — ${copilotLead?.nome ?? ''}`} aberto={!!copilotLead} aoFechar={() => setCopilotLead(null)}>
+        {copilotLead && (
+          <div className="coluna" style={{ gap: 14 }}>
+            <p className="secundario pequeno">
+              Selecione um modelo de mensagem estratégica para enviar no WhatsApp de <strong>{copilotLead.nome}</strong> ({copilotLead.whatsapp || copilotLead.telefone || 'sem telefone'}).
+            </p>
+            <div className="coluna" style={{ gap: 10 }}>
+              {getModelosMensagem(copilotLead).map((mod, idx) => (
+                <div key={idx} className="vidro-painel" style={{ padding: 14, borderRadius: 12 }}>
+                  <div className="linha entre" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+                    <span style={{ fontWeight: 600, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>{mod.icone}</span> {mod.titulo}
+                    </span>
+                    <Botao
+                      variante="primario"
+                      style={{ fontSize: 12, padding: '4px 10px' }}
+                      onClick={() => dispararMensagemCopilot(copilotLead, mod.titulo, mod.texto)}
+                    >
+                      <Send size={13} /> Enviar no WhatsApp
+                    </Botao>
+                  </div>
+                  <p style={{ fontSize: 12, color: 'var(--texto-secundario)', whiteSpace: 'pre-wrap', lineHeight: 1.4, margin: 0, background: 'rgba(0,0,0,0.03)', padding: '8px 10px', borderRadius: 8 }}>
+                    {mod.texto}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal Parabéns / Lead Fechado */}
+      <Modal titulo="🎉 Parabéns! Negócio Fechado!" aberto={!!leadFechadoModal} aoFechar={() => setLeadFechadoModal(null)}
+        rodape={
+          <div className="linha" style={{ gap: 8, justifyContent: 'flex-end', width: '100%' }}>
+            <Botao onClick={() => setLeadFechadoModal(null)}>Continuar no Funil</Botao>
+            <Botao variante="primario" onClick={() => {
+              const l = leadFechadoModal;
+              setLeadFechadoModal(null);
+              if (l) converterEmCliente(l);
+            }}>
+              Converter em Cliente Agora
+            </Botao>
+          </div>
+        }>
+        {leadFechadoModal && (
+          <div className="coluna" style={{ gap: 12, textAlign: 'center', padding: '10px 0' }}>
+            <div style={{ fontSize: 42 }}>🚀</div>
+            <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>
+              {leadFechadoModal.nome} {leadFechadoModal.empresa ? `(${leadFechadoModal.empresa})` : ''}
+            </h3>
+            {leadFechadoModal.valor_estimado > 0 && (
+              <p className="num" style={{ fontSize: 18, color: 'var(--ok)', margin: 0, fontWeight: 700 }}>
+                {moeda(leadFechadoModal.valor_estimado)}/mês
+              </p>
+            )}
+            <p className="secundario pequeno" style={{ maxWidth: 380, margin: '0 auto', lineHeight: 1.5 }}>
+              O lead foi salvo com sucesso na etapa <strong>Fechado</strong> no banco de dados. Deseja cadastrá-lo diretamente na sua carteira de clientes ativos e abrir o gerador de contratos?
+            </p>
+          </div>
+        )}
       </Modal>
     </>
   );
