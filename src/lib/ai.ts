@@ -1,6 +1,7 @@
 // ============================================================
 // Continental Atlas — Integrações AI
 // Suporta: OpenAI (ChatGPT / Codex), xAI (Grok)
+// Streaming ao vivo (palavra por palavra) em ambos os provedores
 // Chaves ficam salvas no Supabase (tabela config_ai)
 // ============================================================
 
@@ -102,15 +103,37 @@ export async function carregarHistoricoAI(limite = 50): Promise<HistoricoAI[]> {
   return (data as HistoricoAI[]) || [];
 }
 
-// ─── OpenAI ───────────────────────────────────────────────────────────────
-export async function chamarOpenAI(
+// ─── Prompt de sistema padrão ──────────────────────────────────────────────
+export function sistemaPadrao(): string {
+  return `Você é o Assistente AI do Continental Atlas, um sistema de gestão para agências de marketing.
+Ajude com gestão de clientes, campanhas, leads, propostas, contratos, financeiro e estratégias de marketing.
+Responda sempre em português brasileiro, de forma objetiva e profissional.
+Data atual: ${new Date().toLocaleDateString('pt-BR')}.`;
+}
+
+// ─── STREAMING — Decodifica linha SSE e extrai delta de texto ─────────────
+function extrairDelta(linha: string): string {
+  if (!linha.startsWith('data: ')) return '';
+  const json = linha.slice(6).trim();
+  if (json === '[DONE]') return '';
+  try {
+    type SSEChunk = { choices?: Array<{ delta?: { content?: string } }> };
+    const obj = JSON.parse(json) as SSEChunk;
+    return obj.choices?.[0]?.delta?.content ?? '';
+  } catch {
+    return '';
+  }
+}
+
+// ─── STREAMING OpenAI ─────────────────────────────────────────────────────
+export async function streamOpenAI(
   mensagens: MensagemChat[],
   config: ConfigAI,
-  sistema?: string
-): Promise<RespostaAI> {
-  const msgs: MensagemChat[] = sistema
-    ? [{ role: 'system', content: sistema }, ...mensagens]
-    : mensagens;
+  sistema: string,
+  aoChunk: (texto: string) => void,
+  sinal?: AbortSignal
+): Promise<string> {
+  const msgs: MensagemChat[] = [{ role: 'system', content: sistema }, ...mensagens];
 
   const resp = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -123,37 +146,29 @@ export async function chamarOpenAI(
       messages: msgs,
       temperature: 0.7,
       max_tokens: 2048,
+      stream: true,
     }),
+    signal: sinal,
   });
 
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({})) as Record<string, unknown>;
     const errObj = err?.error as Record<string, unknown> | undefined;
-    throw new Error(`OpenAI: ${errObj?.message || resp.statusText}`);
+    throw new Error(`OpenAI: ${String(errObj?.message ?? resp.statusText)}`);
   }
 
-  type OpenAIResponse = {
-    choices: Array<{ message: { content: string } }>;
-    usage?: { total_tokens: number };
-  };
-  const json = await resp.json() as OpenAIResponse;
-  return {
-    texto: json.choices[0]?.message?.content || '',
-    provedor: 'openai',
-    modelo: config.modelo,
-    tokens_usados: json.usage?.total_tokens,
-  };
+  return lerStream(resp, aoChunk);
 }
 
-// ─── xAI Grok ─────────────────────────────────────────────────────────────
-export async function chamarGrok(
+// ─── STREAMING Grok / xAI ─────────────────────────────────────────────────
+export async function streamGrok(
   mensagens: MensagemChat[],
   config: ConfigAI,
-  sistema?: string
-): Promise<RespostaAI> {
-  const msgs: MensagemChat[] = sistema
-    ? [{ role: 'system', content: sistema }, ...mensagens]
-    : mensagens;
+  sistema: string,
+  aoChunk: (texto: string) => void,
+  sinal?: AbortSignal
+): Promise<string> {
+  const msgs: MensagemChat[] = [{ role: 'system', content: sistema }, ...mensagens];
 
   const resp = await fetch('https://api.x.ai/v1/chat/completions', {
     method: 'POST',
@@ -166,45 +181,128 @@ export async function chamarGrok(
       messages: msgs,
       temperature: 0.7,
       max_tokens: 2048,
+      stream: true,
     }),
+    signal: sinal,
   });
 
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({})) as Record<string, unknown>;
     const errObj = err?.error as Record<string, unknown> | undefined;
-    throw new Error(`Grok: ${errObj?.message || resp.statusText}`);
+    throw new Error(`Grok: ${String(errObj?.message ?? resp.statusText)}`);
   }
 
-  type GrokResponse = {
-    choices: Array<{ message: { content: string } }>;
-    usage?: { total_tokens: number };
-  };
-  const json = await resp.json() as GrokResponse;
-  return {
-    texto: json.choices[0]?.message?.content || '',
-    provedor: 'grok',
-    modelo: config.modelo,
-    tokens_usados: json.usage?.total_tokens,
-  };
+  return lerStream(resp, aoChunk);
 }
 
-// ─── Dispatcher principal ─────────────────────────────────────────────────
+// ─── Leitor de stream SSE genérico ────────────────────────────────────────
+async function lerStream(
+  resp: Response,
+  aoChunk: (texto: string) => void
+): Promise<string> {
+  const reader = resp.body?.getReader();
+  if (!reader) throw new Error('Stream não disponível');
+
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let textoCompleto = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const linhas = buffer.split('\n');
+    buffer = linhas.pop() ?? '';
+
+    for (const linha of linhas) {
+      const delta = extrairDelta(linha.trim());
+      if (delta) {
+        textoCompleto += delta;
+        aoChunk(delta);
+      }
+    }
+  }
+
+  // Processa qualquer resíduo no buffer
+  if (buffer.trim()) {
+    const delta = extrairDelta(buffer.trim());
+    if (delta) {
+      textoCompleto += delta;
+      aoChunk(delta);
+    }
+  }
+
+  return textoCompleto;
+}
+
+// ─── Dispatcher principal com streaming ───────────────────────────────────
+export async function perguntarAIStream(
+  pergunta: string,
+  mensagens: MensagemChat[],
+  config: ConfigAI,
+  aoChunk: (texto: string) => void,
+  contextoSistema?: string,
+  sinal?: AbortSignal
+): Promise<string> {
+  const sistema = contextoSistema ?? sistemaPadrao();
+  const historico: MensagemChat[] = [...mensagens, { role: 'user', content: pergunta }];
+
+  if (config.provedor === 'openai') {
+    return streamOpenAI(historico, config, sistema, aoChunk, sinal);
+  }
+  if (config.provedor === 'grok') {
+    return streamGrok(historico, config, sistema, aoChunk, sinal);
+  }
+  throw new Error('Provedor AI não suportado');
+}
+
+// ─── Fallback sem streaming (para testes de conexão) ──────────────────────
 export async function perguntarAI(
   pergunta: string,
   mensagens: MensagemChat[],
   config: ConfigAI,
   contextoSistema?: string
 ): Promise<RespostaAI> {
-  const sistema =
-    contextoSistema ||
-    `Você é o Assistente AI do Continental Atlas, um sistema de gestão para agências de marketing.
-Ajude com gestão de clientes, campanhas, leads, propostas, contratos, financeiro e estratégias de marketing.
-Responda sempre em português brasileiro, de forma objetiva e profissional.
-Data atual: ${new Date().toLocaleDateString('pt-BR')}.`;
+  const sistema = contextoSistema ?? sistemaPadrao();
+  const msgs: MensagemChat[] = [
+    { role: 'system', content: sistema },
+    ...mensagens,
+    { role: 'user', content: pergunta },
+  ];
 
-  const historico: MensagemChat[] = [...mensagens, { role: 'user', content: pergunta }];
+  const url =
+    config.provedor === 'openai'
+      ? 'https://api.openai.com/v1/chat/completions'
+      : 'https://api.x.ai/v1/chat/completions';
 
-  if (config.provedor === 'openai') return chamarOpenAI(historico, config, sistema);
-  if (config.provedor === 'grok') return chamarGrok(historico, config, sistema);
-  throw new Error('Provedor AI não suportado');
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.chave_api}`,
+    },
+    body: JSON.stringify({
+      model: config.modelo,
+      messages: msgs,
+      temperature: 0.7,
+      max_tokens: 512,
+      stream: false,
+    }),
+  });
+
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({})) as Record<string, unknown>;
+    const errObj = err?.error as Record<string, unknown> | undefined;
+    throw new Error(`${config.provedor === 'openai' ? 'OpenAI' : 'Grok'}: ${String(errObj?.message ?? resp.statusText)}`);
+  }
+
+  type AIResp = { choices: Array<{ message: { content: string } }>; usage?: { total_tokens: number } };
+  const json = await resp.json() as AIResp;
+  return {
+    texto: json.choices[0]?.message?.content || '',
+    provedor: config.provedor,
+    modelo: config.modelo,
+    tokens_usados: json.usage?.total_tokens,
+  };
 }
