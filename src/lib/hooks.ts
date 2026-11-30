@@ -42,11 +42,11 @@ export function useStatusSync(): StatusSync {
 }
 
 // ---------- preferências deste aparelho ----------
-export type Tema = 'claro' | 'escuro' | 'azul' | 'vermelho';
+export type Tema = 'espresso' | 'claro' | 'escuro' | 'azul' | 'vermelho';
 export type ModoFundo = 'ligado' | 'economia' | 'desligado';
 const evento = 'atlas-preferencias';
 
-export function lerTema(): Tema { return (localStorage.getItem('atlas_tema') as Tema) || 'claro'; }
+export function lerTema(): Tema { return (localStorage.getItem('atlas_tema') as Tema) || 'espresso'; }
 export function lerFundo(): ModoFundo {
   const salvo = localStorage.getItem('atlas_fundo') as ModoFundo | null;
   if (salvo) return salvo;

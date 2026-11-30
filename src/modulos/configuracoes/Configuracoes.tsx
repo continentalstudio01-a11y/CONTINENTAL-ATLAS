@@ -273,6 +273,7 @@ function Pix() {
 }
 
 const TEMAS: { id: Tema; nome: string; fundo: string; primario: string }[] = [
+  { id: 'espresso', nome: 'Espresso Cobre', fundo: '#151210', primario: '#e86c25' },
   { id: 'claro', nome: 'Claro', fundo: '#E6EDF6', primario: '#0F1B31' },
   { id: 'escuro', nome: 'Escuro', fundo: '#060D1C', primario: '#E6EDF6' },
   { id: 'azul', nome: 'Azul', fundo: '#D7E6FB', primario: '#0B3A8C' },

@@ -108,3 +108,30 @@
   --globo-halo: 200,50,63;
   color-scheme: light;
 }
+:root[data-tema="espresso"] {
+  --fundo: #090807;
+  --texto: #f5f5f4;
+  --texto-suave: #d6cfc9;
+  --texto-secundario: #8d857e;
+  --primario: #e86c25;
+  --primario-bolinha: #f47d36;
+  --primario-texto: #FFFFFF;
+  --destaque: #e86c25;
+  --trilha: rgba(255,255,255,.08);
+  --preenchimento: #22c55e;
+  --vidro-pilula: rgba(25,21,18,.88);
+  --vidro-painel-a: rgba(28,24,21,.90);
+  --vidro-painel-b: rgba(17,14,12,.95);
+  --vidro-borda: rgba(255,255,255,.08);
+  --anel: rgba(232,108,37,.16);
+  --brilho-a: rgba(255,255,255,.06);
+  --brilho-b: rgba(255,255,255,.02);
+  --campo: rgba(25,21,18,.90);
+  --linha: rgba(255,255,255,.06);
+  --sombra: rgba(0,0,0,.55);
+  --ok: #22c55e; --atencao: #f59e0b; --erro: #ef4444;
+  --globo-linha: 217,107,39;
+  --globo-brilho: 52,211,153;
+  --globo-halo: 164,74,24;
+  color-scheme: dark;
+}

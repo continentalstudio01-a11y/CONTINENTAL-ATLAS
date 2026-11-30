@@ -3,7 +3,7 @@
 html,body{height:100%}
 body{
   background:var(--fundo);color:var(--texto);
-  font-family:Inter,"Helvetica Neue",Helvetica,Arial,sans-serif;
+  font-family:'Plus Jakarta Sans',Inter,"Helvetica Neue",Helvetica,Arial,sans-serif;
   font-size:15px;line-height:1.45;letter-spacing:-0.01em;
   font-synthesis:none;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
   transition:background .3s;
@@ -56,7 +56,8 @@ html[data-economia="1"] .vidro-painel,html[data-economia="1"] .vidro-pilula{-web
 .cabecalho-tela .esq{display:flex;align-items:center;gap:18px}
 .icone-modulo{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;flex:none;
   background:rgba(255,255,255,.92);color:#101c33;box-shadow:0 0 26px 10px rgba(255,255,255,.35),0 6px 16px rgba(28,52,92,.06)}
-:root[data-tema="escuro"] .icone-modulo{background:rgba(255,255,255,.10);color:var(--texto);box-shadow:none}
+:root[data-tema="escuro"] .icone-modulo,
+:root[data-tema="espresso"] .icone-modulo{background:rgba(255,255,255,.08);color:var(--texto);box-shadow:none;border:1px solid rgba(255,255,255,.08)}
 .linha{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .linha.entre{justify-content:space-between}
 .coluna{display:flex;flex-direction:column;gap:12px}
@@ -144,7 +145,8 @@ select.entrada{appearance:none;background-image:linear-gradient(45deg,transparen
 .sobreposicao{position:fixed;inset:0;z-index:50;background:rgba(2,12,33,.28);display:grid;place-items:center;padding:20px;animation:surgir .2s ease}
 .modal{width:min(640px,100%);max-height:calc(100vh - 40px);overflow:auto;border-radius:28px;padding:26px;animation:subir .26s cubic-bezier(.2,.75,.28,1)}
 :root[data-tema="escuro"] .modal{background:linear-gradient(135deg,rgba(20,30,52,.92),rgba(10,18,34,.92))}
-:root:not([data-tema="escuro"]) .modal{background:linear-gradient(135deg,rgba(255,255,255,.90),rgba(255,255,255,.78))}
+:root[data-tema="espresso"] .modal{background:linear-gradient(180deg,rgba(28,24,21,.96) 0%,rgba(17,14,12,.98) 100%);border:1px solid rgba(255,255,255,.12);box-shadow:0 28px 70px rgba(0,0,0,.75)}
+:root:not([data-tema="escuro"]):not([data-tema="espresso"]) .modal{background:linear-gradient(135deg,rgba(255,255,255,.90),rgba(255,255,255,.78))}
 .modal-topo{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
 .modal-rodape{display:flex;justify-content:flex-end;gap:10px;margin-top:22px;flex-wrap:wrap}
 @keyframes surgir{from{opacity:0}}
@@ -221,3 +223,258 @@ select.entrada{appearance:none;background-image:linear-gradient(45deg,transparen
 @keyframes assentar{from{opacity:0;transform:translateY(22px) scale(.97)}}
 .link-card{font-size:14px;font-weight:470;color:var(--destaque);text-decoration:none}
 @media (max-width:760px){.grade-painel{grid-template-columns:minmax(0,1fr)}.kpi-num{font-size:42px}}
+
+/* ============================================================================
+   TEMA ESPRESSO COPPER — ESTILO DARK FINTECH (GLOBAL + PAINEL)
+   ============================================================================ */
+:root[data-tema="espresso"] body {
+  background:
+    radial-gradient(circle at 24% 8%, rgba(164, 74, 24, 0.20) 0%, rgba(18, 15, 13, 0) 42%),
+    radial-gradient(circle at 86% 24%, rgba(217, 107, 39, 0.28) 0%, rgba(18, 15, 13, 0) 46%),
+    linear-gradient(145deg, #151210 0%, #090807 55%, #120e0b 100%);
+  background-attachment: fixed;
+}
+
+:root[data-tema="espresso"] .vidro-painel {
+  background: linear-gradient(180deg, rgba(28, 24, 21, 0.88) 0%, rgba(17, 14, 12, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+:root[data-tema="espresso"] .btn-primario {
+  background: linear-gradient(90deg, #ea732b 0%, #d45d1a 100%);
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(232, 108, 37, 0.38);
+}
+
+:root[data-tema="espresso"] .btn-primario .bolinha {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Shell Principal Espresso (Sidebar + Conteúdo) */
+.espresso-wrap {
+  min-height: 100vh;
+  padding: 16px;
+  display: flex;
+  justify-content: center;
+}
+.dashboard-shell {
+  width: 100%;
+  max-width: 1440px;
+  border-radius: 28px;
+  display: flex;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 24% 8%, rgba(164, 74, 24, 0.22) 0%, rgba(18, 15, 13, 0) 42%),
+    radial-gradient(circle at 86% 24%, rgba(217, 107, 39, 0.30) 0%, rgba(18, 15, 13, 0) 46%),
+    linear-gradient(145deg, #151210 0%, #0d0b0a 55%, #120e0b 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+:root:not([data-tema="espresso"]) .dashboard-shell {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  max-width: none;
+}
+:root:not([data-tema="espresso"]) .espresso-wrap { padding: 0; display: block; }
+
+/* Sidebar Vertical Esquerda */
+.sidebar-espresso {
+  width: 78px;
+  flex-shrink: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(17, 14, 12, 0.75);
+  padding: 22px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.sidebar-nav-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8d857e;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+.sidebar-nav-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+.sidebar-nav-btn.ativo {
+  background: #e86c25;
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(232, 108, 37, 0.45);
+}
+
+.espresso-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 22px 26px 90px;
+  gap: 20px;
+}
+
+.espresso-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.espresso-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: min(380px, 100%);
+  height: 44px;
+  border-radius: 999px;
+  background: rgba(25, 21, 18, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0 14px;
+  gap: 10px;
+}
+.espresso-search:focus-within { border-color: rgba(232, 108, 37, 0.65); }
+.espresso-search input {
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: #fff;
+  font-size: 14px;
+  width: 100%;
+}
+.espresso-search input::placeholder { color: #8d857e; }
+.espresso-kbd {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: #b5ada6;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+.espresso-icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(28, 23, 20, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: #b5ada6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.2s;
+  text-decoration: none;
+}
+.espresso-icon-btn:hover { color: #fff; border-color: rgba(255, 255, 255, 0.2); }
+
+/* Cards Fintech do Painel */
+.fintech-card {
+  background: linear-gradient(180deg, rgba(28, 24, 21, 0.88) 0%, rgba(17, 14, 12, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(16px);
+  border-radius: 24px;
+  padding: 22px 24px;
+}
+.balance-card {
+  background:
+    radial-gradient(ellipse at 35% 0%, rgba(188, 92, 34, 0.24) 0%, rgba(22, 18, 15, 0) 65%),
+    linear-gradient(180deg, rgba(29, 24, 20, 0.9) 0%, rgba(16, 13, 11, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 24px;
+  padding: 22px 24px;
+}
+.promo-card {
+  background:
+    radial-gradient(circle at 88% 12%, rgba(235, 122, 46, 0.85) 0%, rgba(171, 79, 25, 0.55) 38%, rgba(28, 20, 15, 0.96) 78%),
+    #16120f;
+  border: 1px solid rgba(255, 174, 115, 0.16);
+  border-radius: 24px;
+  padding: 22px 24px;
+  position: relative;
+  overflow: hidden;
+}
+.right-wallet-card {
+  background:
+    radial-gradient(circle at 55% 8%, rgba(224, 114, 43, 0.58) 0%, rgba(138, 60, 18, 0.28) 38%, rgba(18, 15, 13, 0.96) 72%),
+    #120f0d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 24px;
+  padding: 22px 24px;
+}
+.wallet-card-item {
+  transition: all 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+}
+.card-tier-top {
+  background: linear-gradient(135deg, rgba(168, 86, 36, 0.82) 0%, rgba(114, 54, 20, 0.88) 100%);
+  border: 1px solid rgba(255, 195, 150, 0.22);
+  backdrop-filter: blur(8px);
+}
+.card-tier-mid {
+  background: linear-gradient(135deg, rgba(84, 52, 34, 0.92) 0%, rgba(44, 28, 20, 0.95) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+}
+.card-tier-front {
+  background:
+    radial-gradient(circle at 100% 10%, rgba(214, 106, 38, 0.45) 0%, rgba(36, 26, 20, 0) 55%),
+    linear-gradient(135deg, #27201c 0%, #171311 52%, #3a2214 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+.bar-active-emerald {
+  background: linear-gradient(180deg, #34d399 0%, #10b981 48%, rgba(16, 185, 129, 0.14) 100%);
+  box-shadow: 0 0 24px rgba(16, 185, 129, 0.28);
+}
+.bar-default-espresso {
+  background: linear-gradient(180deg, rgba(66, 46, 35, 0.72) 0%, rgba(28, 22, 19, 0.35) 100%);
+}
+.bar-default-espresso:hover {
+  background: linear-gradient(180deg, rgba(110, 68, 44, 0.85) 0%, rgba(38, 28, 22, 0.5) 100%);
+}
+
+/* Grid Principal Painel Espresso */
+.espresso-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  gap: 20px;
+  align-items: stretch;
+}
+.espresso-subgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 20px;
+}
+
+@media (max-width: 1120px) {
+  .espresso-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .espresso-wrap { padding: 0; }
+  .dashboard-shell { border-radius: 0; border: 0; flex-direction: column; }
+  .sidebar-espresso { display: none; }
+  .espresso-main { padding: 14px 14px 140px; }
+  .espresso-subgrid { grid-template-columns: minmax(0, 1fr); }
+}

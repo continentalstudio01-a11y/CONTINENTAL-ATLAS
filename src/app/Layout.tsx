@@ -1,14 +1,31 @@
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { Plus, MoreHorizontal, Cloud, CloudOff, RefreshCw, HardDrive, UserPlus, CalendarPlus, ListPlus, CircleDollarSign, Sparkles } from 'lucide-react';
+import {
+  Plus, MoreHorizontal, Cloud, CloudOff, RefreshCw, HardDrive,
+  UserPlus, CalendarPlus, ListPlus, CircleDollarSign, Sparkles,
+  Search, Bell, Moon, Sun, Settings, Grid, Bot
+} from 'lucide-react';
 import { SECOES, NAV_CELULAR } from './secoes';
 import { Botao, Modal, Chip } from '../componentes/ui';
-import { useConfig, useStatusSync } from '../lib/hooks';
+import { useConfig, useStatusSync, usePreferencias, definirTema } from '../lib/hooks';
 import { VERSAO_SISTEMA, DATA_VERSAO } from '../lib/versao';
+import { sincronizar } from '../lib/sync';
 
-function Logo() {
+function Logo({ espresso }: { espresso?: boolean }) {
   const cfg = useConfig();
   if (cfg?.logo_url) return <img className="logo" src={cfg.logo_url} alt="" />;
+  if (espresso) {
+    return (
+      <span style={{ width: 38, height: 38, borderRadius: 12, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+        <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M16 3L21.5 8.5L16 14L10.5 8.5L16 3Z" fill="#34D399" />
+          <path d="M29 16L23.5 21.5L18 16L23.5 10.5L29 16Z" fill="#10B981" />
+          <path d="M16 29L10.5 23.5L16 18L21.5 23.5L16 29Z" fill="#059669" />
+          <path d="M3 16L8.5 10.5L14 16L8.5 21.5L3 16Z" fill="#6EE7B7" />
+        </svg>
+      </span>
+    );
+  }
   return (
     <span className="logo" aria-hidden="true">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -22,18 +39,30 @@ function IndicadorSync() {
   const s = useStatusSync();
   if (s.modo === 'local') return <span className="chip so-desktop" title="Dados só neste aparelho"><HardDrive size={14} /> Modo local</span>;
   if (!s.online) return <span className="chip" data-cor="atencao" title={`${s.pendentes} alterações esperando internet`}><CloudOff size={14} /> Sem internet</span>;
-  if (s.erro) return <span className="chip" data-cor="erro" title={s.erro}><CloudOff size={14} /> Erro ao sincronizar</span>;
+  if (s.erro) return <span className="chip" data-cor="erro" title={s.erro}><CloudOff size={14} /> Erro sync</span>;
   if (s.sincronizando) return <span className="chip so-desktop"><RefreshCw size={14} /> Sincronizando</span>;
-  return <span className="chip so-desktop" data-cor="ok" title={`Nuvem conectada: ${s.emailUsuario || 'Ativa'}`}><Cloud size={14} /> Sincronizado</span>;
+  return <span className="chip so-desktop" data-cor="ok" title={`Nuvem conectada: ${s.emailUsuario || 'Ativa'}`}><Cloud size={14} /> Nuvem OK</span>;
 }
 
 export function Layout({ children }: { children: ReactNode }) {
   const [mais, setMais] = useState(false);
   const [novo, setNovo] = useState(false);
   const [temNovaVersao, setTemNovaVersao] = useState(false);
+  const [busca, setBusca] = useState('');
+  const [buscaAberta, setBuscaAberta] = useState(false);
+  const inputBuscaRef = useRef<HTMLInputElement>(null);
+
   const navegar = useNavigate();
+  const cfg = useConfig();
+  const { tema } = usePreferencias();
+  const isEspresso = tema === 'espresso';
+
   const principais = SECOES.filter((sec) => sec.principal);
-  const ir = (rota: string) => { setNovo(false); setMais(false); navegar(rota); };
+  const ir = (rota: string) => { setNovo(false); setMais(false); setBuscaAberta(false); setBusca(''); navegar(rota); };
+
+  const resultadosBusca = busca.trim()
+    ? SECOES.filter((s) => s.rotulo.toLowerCase().includes(busca.toLowerCase()) || s.rota.toLowerCase().includes(busca.toLowerCase()))
+    : [];
 
   useEffect(() => {
     if ('serviceWorker' in navigator) {
@@ -43,66 +72,316 @@ export function Layout({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && (e.code === 'Space' || e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        inputBuscaRef.current?.focus();
+        setBuscaAberta(true);
+      }
+      if (e.key === 'Escape') setBuscaAberta(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const recarregarLimpo = () => {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations().then(regs => {
-        regs.forEach(r => r.unregister());
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((r) => r.unregister());
       });
     }
     window.location.reload();
   };
 
+  const alternarTemaRapido = () => {
+    definirTema(isEspresso ? 'claro' : 'espresso');
+  };
+
   return (
     <>
       {temNovaVersao && (
-        <div style={{ background: 'var(--marca)', color: '#fff', padding: '10px 16px', textAlign: 'center', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, position: 'sticky', top: 0, zIndex: 10000 }}>
+        <div style={{ background: 'var(--primario)', color: '#fff', padding: '10px 16px', textAlign: 'center', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, position: 'sticky', top: 0, zIndex: 10000 }}>
           <Sparkles size={16} />
           <span>Nova versão disponível (v{VERSAO_SISTEMA})!</span>
           <button
             onClick={recarregarLimpo}
-            style={{ background: '#fff', color: 'var(--marca)', border: 'none', borderRadius: 8, padding: '4px 12px', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}
+            style={{ background: '#fff', color: '#14110f', border: 'none', borderRadius: 999, padding: '4px 12px', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}
           >
             Atualizar Agora
           </button>
         </div>
       )}
 
-      <header className="topo">
-        <Link to="/" className="topo-marca" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          <Logo />
-          <span className="marca">Continental Atlas</span>
-          <span
-            title={`Versão do Sistema: ${VERSAO_SISTEMA} (${DATA_VERSAO})`}
-            style={{
-              fontSize: 10,
-              padding: '2px 8px',
-              borderRadius: 20,
-              background: 'rgba(74, 120, 176, 0.18)',
-              color: 'var(--marca)',
-              fontWeight: 800,
-              border: '1px solid rgba(74, 120, 176, 0.35)',
-              letterSpacing: '0.5px'
-            }}
-          >
-            v{VERSAO_SISTEMA}
-          </span>
-        </Link>
-        <nav className="nav-pilula vidro-pilula" aria-label="Seções principais">
-          {principais.map((sec) => (
-            <NavLink key={sec.rota} to={sec.rota} end={sec.rota === '/'} className={({ isActive }) => `nav-item ${isActive ? 'ativo' : ''}`} title={sec.rotulo}>
-              <sec.icone size={18} strokeWidth={1.7} /><span className="rot">{sec.rotulo}</span>
-            </NavLink>
-          ))}
-          <button className="nav-item" onClick={() => setMais(true)} title="Mais"><MoreHorizontal size={18} strokeWidth={1.7} /><span className="rot">Mais</span></button>
-        </nav>
-        <div className="topo-acoes">
-          <IndicadorSync />
-          <Botao variante="primario" className="so-desktop" onClick={() => setNovo(true)}>Novo</Botao>
+      {isEspresso ? (
+        <div className="espresso-wrap">
+          <div className="dashboard-shell">
+            {/* SIDEBAR VERTICAL ESQUERDA */}
+            <aside className="sidebar-espresso" aria-label="Navegação lateral">
+              <Link to="/" title="Continental Atlas" style={{ textDecoration: 'none' }}>
+                <Logo espresso />
+              </Link>
+
+              <nav style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                {principais.map((sec) => (
+                  <NavLink
+                    key={sec.rota}
+                    to={sec.rota}
+                    end={sec.rota === '/'}
+                    className={({ isActive }) => `sidebar-nav-btn ${isActive ? 'ativo' : ''}`}
+                    title={sec.rotulo}
+                  >
+                    <sec.icone size={19} strokeWidth={1.9} />
+                  </NavLink>
+                ))}
+                <NavLink
+                  to="/ai"
+                  className={({ isActive }) => `sidebar-nav-btn ${isActive ? 'ativo' : ''}`}
+                  title="AI Copilot (ChatGPT & Grok)"
+                >
+                  <Bot size={19} strokeWidth={1.9} />
+                </NavLink>
+                <button
+                  className="sidebar-nav-btn"
+                  onClick={() => setMais(true)}
+                  title="Todos os Módulos"
+                >
+                  <Grid size={19} strokeWidth={1.9} />
+                </button>
+              </nav>
+
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                <NavLink
+                  to="/notificacoes"
+                  className={({ isActive }) => `sidebar-nav-btn ${isActive ? 'ativo' : ''}`}
+                  title="Notificações"
+                >
+                  <span style={{ position: 'absolute', top: 8, right: 8, width: 7, height: 7, borderRadius: '50%', background: '#e86c25' }} />
+                  <Bell size={18} strokeWidth={1.9} />
+                </NavLink>
+                <NavLink
+                  to="/configuracoes"
+                  className={({ isActive }) => `sidebar-nav-btn ${isActive ? 'ativo' : ''}`}
+                  title="Configurações"
+                >
+                  <Settings size={18} strokeWidth={1.9} />
+                </NavLink>
+              </div>
+            </aside>
+
+            {/* ÁREA PRINCIPAL (TOP HEADER + CONTEÚDO) */}
+            <div className="espresso-main">
+              <header className="espresso-topbar">
+                {/* Busca rápida + Dropdown */}
+                <div style={{ position: 'relative', width: 'min(380px, 100%)' }}>
+                  <div className="espresso-search">
+                    <Search size={16} color="#9c958e" style={{ flexShrink: 0 }} />
+                    <input
+                      ref={inputBuscaRef}
+                      type="text"
+                      value={busca}
+                      onFocus={() => setBuscaAberta(true)}
+                      onChange={(e) => { setBusca(e.target.value); setBuscaAberta(true); }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && resultadosBusca[0]) ir(resultadosBusca[0].rota);
+                      }}
+                      placeholder="Buscar módulo ou cliente..."
+                    />
+                    <span className="espresso-kbd">⌘ + Space</span>
+                  </div>
+
+                  {buscaAberta && resultadosBusca.length > 0 && (
+                    <div
+                      className="fintech-card"
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 8px)',
+                        left: 0,
+                        right: 0,
+                        padding: 8,
+                        zIndex: 40,
+                        borderRadius: 16,
+                      }}
+                    >
+                      {resultadosBusca.slice(0, 7).map((sec) => (
+                        <button
+                          key={sec.rota}
+                          onClick={() => ir(sec.rota)}
+                          style={{
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: '9px 12px',
+                            borderRadius: 10,
+                            border: 0,
+                            background: 'transparent',
+                            color: '#f5f5f4',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            fontSize: 13,
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(232,108,37,0.16)')}
+                          onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                        >
+                          <sec.icone size={16} color="#e86c25" />
+                          <span style={{ fontWeight: 600 }}>{sec.rotulo}</span>
+                          <span style={{ marginLeft: 'auto', fontSize: 11, color: '#8d857e' }}>{sec.rota}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Controles Direitos */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexWrap: 'wrap' }}>
+                  <span
+                    title={`Versão do Sistema: ${VERSAO_SISTEMA} (${DATA_VERSAO})`}
+                    style={{
+                      fontSize: 11,
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: 'rgba(232,108,37,0.16)',
+                      color: '#f47d36',
+                      fontWeight: 700,
+                      border: '1px solid rgba(232,108,37,0.32)',
+                    }}
+                  >
+                    v{VERSAO_SISTEMA}
+                  </span>
+
+                  <IndicadorSync />
+
+                  <button
+                    className="espresso-icon-btn"
+                    onClick={() => sincronizar().catch(() => {})}
+                    title="Sincronizar agora"
+                  >
+                    <RefreshCw size={15} />
+                  </button>
+
+                  <Link to="/notificacoes" className="espresso-icon-btn" title="Notificações">
+                    <span style={{ position: 'absolute', top: 9, right: 9, width: 7, height: 7, borderRadius: '50%', background: '#e86c25' }} />
+                    <Bell size={15} />
+                  </Link>
+
+                  <button
+                    className="espresso-icon-btn"
+                    onClick={alternarTemaRapido}
+                    title="Alternar tema (Espresso / Claro)"
+                  >
+                    <Moon size={15} />
+                  </button>
+
+                  <button
+                    onClick={() => setNovo(true)}
+                    className="so-desktop"
+                    style={{
+                      height: 40,
+                      padding: '0 18px',
+                      borderRadius: 999,
+                      border: 0,
+                      background: 'linear-gradient(90deg, #ea732b 0%, #d45d1a 100%)',
+                      color: '#fff',
+                      fontWeight: 600,
+                      fontSize: 13,
+                      cursor: 'pointer',
+                      boxShadow: '0 8px 20px rgba(232, 108, 37, 0.35)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Plus size={16} /> Novo
+                  </button>
+
+                  <Link
+                    to="/configuracoes"
+                    className="so-desktop"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '4px 12px 4px 6px',
+                      borderRadius: 999,
+                      background: 'rgba(28,23,20,0.75)',
+                      border: '1px solid rgba(255,255,255,0.07)',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: '50%',
+                        background: 'linear-gradient(135deg, #e86c25, #9a3412)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: '#fff',
+                      }}
+                    >
+                      {(cfg?.empresa_nome || 'CA').slice(0, 2).toUpperCase()}
+                    </span>
+                    <span style={{ textAlign: 'left', lineHeight: 1.2 }}>
+                      <span style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#fff' }}>
+                        {cfg?.empresa_nome || 'Continental Atlas'}
+                      </span>
+                      <span style={{ display: 'block', fontSize: 10, color: '#8d857e' }}>@studio_admin</span>
+                    </span>
+                  </Link>
+                </div>
+              </header>
+
+              <main style={{ width: '100%', minWidth: 0 }}>{children}</main>
+            </div>
+          </div>
         </div>
-      </header>
+      ) : (
+        <>
+          <header className="topo">
+            <Link to="/" className="topo-marca" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <Logo />
+              <span className="marca">Continental Atlas</span>
+              <span
+                title={`Versão do Sistema: ${VERSAO_SISTEMA} (${DATA_VERSAO})`}
+                style={{
+                  fontSize: 10,
+                  padding: '2px 8px',
+                  borderRadius: 20,
+                  background: 'rgba(74, 120, 176, 0.18)',
+                  color: 'var(--destaque)',
+                  fontWeight: 800,
+                  border: '1px solid rgba(74, 120, 176, 0.35)',
+                  letterSpacing: '0.5px',
+                }}
+              >
+                v{VERSAO_SISTEMA}
+              </span>
+            </Link>
+            <nav className="nav-pilula vidro-pilula" aria-label="Seções principais">
+              {principais.map((sec) => (
+                <NavLink key={sec.rota} to={sec.rota} end={sec.rota === '/'} className={({ isActive }) => `nav-item ${isActive ? 'ativo' : ''}`} title={sec.rotulo}>
+                  <sec.icone size={18} strokeWidth={1.7} /><span className="rot">{sec.rotulo}</span>
+                </NavLink>
+              ))}
+              <button className="nav-item" onClick={() => setMais(true)} title="Mais"><MoreHorizontal size={18} strokeWidth={1.7} /><span className="rot">Mais</span></button>
+            </nav>
+            <div className="topo-acoes">
+              <IndicadorSync />
+              <button className="btn-fantasma btn-icone so-desktop" onClick={alternarTemaRapido} title="Ativar Tema Espresso">
+                <Sun size={16} />
+              </button>
+              <Botao variante="primario" className="so-desktop" onClick={() => setNovo(true)}>Novo</Botao>
+            </div>
+          </header>
 
-      <main className="conteudo">{children}</main>
+          <main className="conteudo">{children}</main>
+        </>
+      )}
 
+      {/* NAVEGAÇÃO CELULAR */}
       <nav className="nav-baixo vidro-pilula" aria-label="Navegação">
         {NAV_CELULAR.map((rota) => {
           const sec = SECOES.find((x) => x.rota === rota);
@@ -127,7 +406,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </button>
           ))}
         </div>
-        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--borda)', textAlign: 'center' }}>
+        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--linha)', textAlign: 'center' }}>
           <div style={{ fontSize: 12, color: 'var(--texto-secundario)', marginBottom: 12 }}>
             Continental Atlas · Versão <strong>v{VERSAO_SISTEMA}</strong> ({DATA_VERSAO})
           </div>
@@ -151,4 +430,3 @@ export function Layout({ children }: { children: ReactNode }) {
     </>
   );
 }
-

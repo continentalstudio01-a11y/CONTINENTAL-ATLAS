@@ -2,7 +2,8 @@ import { useMemo, useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { BarChart3, Code, TrendingUp, MessageCircle, Calendar, Phone, Sparkles, FileText, CalendarPlus, Plus } from 'lucide-react';
 import { Barra, Card, Chip, Vazio, Botao, Modal, Campo, AssistenteTexto, useAvisar } from '../../componentes/ui';
-import { useConfig, useLista } from '../../lib/hooks';
+import { useConfig, useLista, usePreferencias } from '../../lib/hooks';
+import { PainelEspresso } from './PainelEspresso';
 import { data, hoje, mesDe, moeda, saudacao, somarDias } from '../../lib/formato';
 import { faturamentoDoMes, novosClientesDoMes, resumoDoMes } from '../../lib/indicadores';
 import { ocorrencias, LinhaEvento } from '../agenda/Agenda';
@@ -32,6 +33,7 @@ interface TrackingStorage {
 
 export function Painel() {
   const cfg = useConfig();
+  const { tema } = usePreferencias();
   const clientes = useLista<Cliente>('clientes') ?? [];
   const servicos = useLista<Servico>('servicos') ?? [];
   const clienteServicos = useLista<ClienteServico>('cliente_servicos') ?? [];
@@ -210,7 +212,26 @@ export function Painel() {
 
   return (
     <div className={entrada ? 'entrada-dia' : ''}>
-      <div className="linha entre" style={{ marginTop: 18, marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+      {tema === 'espresso' ? (
+        <PainelEspresso
+          nome={nome}
+          dataExtensa={dataExtensa()}
+          clientes={clientes}
+          lancs={lancs}
+          cats={cats}
+          eventos={eventos}
+          tarefas={tarefas}
+          cobrancas={cobrancas}
+          meta={meta}
+          leads={todosLeads}
+          alertas={alertas}
+          onAbrirResumo={() => setResumoSemanalAberto(true)}
+          onAbrirAta={() => setAtaAberta(true)}
+          onAbrirAgendarLead={() => abrirAgendarPainel()}
+        />
+      ) : (
+        <>
+          <div className="linha entre" style={{ marginTop: 18, marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
         <p className="subtitulo" style={{ margin: 0 }}>{saudacao()}{nome ? `, ${nome}` : ''}. Hoje é {dataExtensa()}.</p>
         <div className="linha" style={{ gap: 8 }}>
           <Botao onClick={() => setResumoSemanalAberto(true)} variante="secundario" icone={<Calendar size={15} />}>
@@ -495,6 +516,8 @@ export function Painel() {
           {qtdAtrasadas > 0 && <div style={{ marginTop: 12 }}><Chip cor="erro">{qtdAtrasadas} {qtdAtrasadas === 1 ? 'cobrança atrasada' : 'cobranças atrasadas'}</Chip></div>}
         </Card>
       </div>
+        </>
+      )}
 
       <AtaModal aberto={ataAberta} aoFechar={() => setAtaAberta(false)} />
 
