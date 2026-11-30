@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   Plus, MoreHorizontal, Cloud, CloudOff, RefreshCw, HardDrive,
   UserPlus, CalendarPlus, ListPlus, CircleDollarSign, Sparkles,
-  Search, Bell, Moon, Sun, Settings, Grid, Bot
+  Search, Bell, Moon, Sun, Settings, Grid, Bot, Smartphone
 } from 'lucide-react';
 import { SECOES, NAV_CELULAR } from './secoes';
 import { Botao, Modal, Chip } from '../componentes/ui';
@@ -50,6 +50,8 @@ export function Layout({ children }: { children: ReactNode }) {
   const [temNovaVersao, setTemNovaVersao] = useState(false);
   const [busca, setBusca] = useState('');
   const [buscaAberta, setBuscaAberta] = useState(false);
+  const [modalInstalar, setModalInstalar] = useState(false);
+  const [promptInstalar, setPromptInstalar] = useState<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null);
   const inputBuscaRef = useRef<HTMLInputElement>(null);
 
   const navegar = useNavigate();
@@ -70,7 +72,24 @@ export function Layout({ children }: { children: ReactNode }) {
         setTemNovaVersao(true);
       });
     }
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setPromptInstalar(e as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> });
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
   }, []);
+
+  const instalarNoCelular = async () => {
+    if (promptInstalar) {
+      await promptInstalar.prompt();
+      await promptInstalar.userChoice.catch(() => {});
+      setPromptInstalar(null);
+      return;
+    }
+    setMais(false);
+    setModalInstalar(true);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -408,13 +427,39 @@ export function Layout({ children }: { children: ReactNode }) {
             </button>
           ))}
         </div>
-        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--linha)', textAlign: 'center' }}>
-          <div style={{ fontSize: 12, color: 'var(--texto-secundario)', marginBottom: 12 }}>
+        <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--linha)', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ fontSize: 12, color: 'var(--texto-secundario)', marginBottom: 4 }}>
             Continental Atlas · Versão <strong>v{VERSAO_SISTEMA}</strong> ({DATA_VERSAO})
           </div>
+          <Botao variante="primario" onClick={instalarNoCelular} style={{ width: '100%', fontSize: 13 }}>
+            <Smartphone size={15} /> Instalar App no Celular (Android / iPhone)
+          </Botao>
           <Botao onClick={recarregarLimpo} style={{ width: '100%', fontSize: 13 }}>
             <RefreshCw size={14} style={{ marginRight: 6 }} /> Limpar Cache e Recarregar Versão Mais Recente
           </Botao>
+        </div>
+      </Modal>
+
+      <Modal titulo="Instalar Continental Atlas no Celular" aberto={modalInstalar} aoFechar={() => setModalInstalar(false)}>
+        <div className="coluna" style={{ gap: 14, fontSize: 14, lineHeight: 1.6 }}>
+          <p style={{ margin: 0, color: 'var(--texto-secundario)' }}>
+            O Continental Atlas funciona como um <strong>aplicativo nativo (PWA)</strong> no celular, em tela cheia e com suporte offline:
+          </p>
+          <div className="card-medio" style={{ background: 'var(--campo)', border: '1px solid var(--vidro-borda)' }}>
+            <strong>📱 No iPhone (Safari):</strong>
+            <ol style={{ margin: '8px 0 0', paddingLeft: 20 }}>
+              <li>Abra o site no <strong>Safari</strong></li>
+              <li>Toque no ícone <strong>Compartilhar</strong> (quadrado com seta para cima)</li>
+              <li>Role e toque em <strong>"Adicionar à Tela de Início"</strong></li>
+            </ol>
+          </div>
+          <div className="card-medio" style={{ background: 'var(--campo)', border: '1px solid var(--vidro-borda)' }}>
+            <strong>🤖 No Android (Chrome):</strong>
+            <ol style={{ margin: '8px 0 0', paddingLeft: 20 }}>
+              <li>Toque nos <strong>3 pontinhos (⋮)</strong> no canto superior direito</li>
+              <li>Toque em <strong>"Instalar aplicativo"</strong> ou <strong>"Adicionar à tela inicial"</strong></li>
+            </ol>
+          </div>
         </div>
       </Modal>
 
