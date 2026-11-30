@@ -212,8 +212,9 @@ export function Painel() {
 
   return (
     <div className={entrada ? 'entrada-dia' : ''}>
-      {tema === 'espresso' ? (
+      {(tema === 'espresso' || tema === 'crimson' || tema === 'obsidian') ? (
         <PainelEspresso
+          tema={tema}
           nome={nome}
           dataExtensa={dataExtensa()}
           clientes={clientes}

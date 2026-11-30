@@ -42,7 +42,7 @@ export function useStatusSync(): StatusSync {
 }
 
 // ---------- preferências deste aparelho ----------
-export type Tema = 'espresso' | 'claro' | 'escuro' | 'azul' | 'vermelho';
+export type Tema = 'espresso' | 'crimson' | 'obsidian' | 'claro' | 'escuro' | 'azul' | 'vermelho';
 export type ModoFundo = 'ligado' | 'economia' | 'desligado';
 const evento = 'atlas-preferencias';
 

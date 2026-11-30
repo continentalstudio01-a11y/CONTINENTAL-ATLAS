@@ -57,7 +57,9 @@ html[data-economia="1"] .vidro-painel,html[data-economia="1"] .vidro-pilula{-web
 .icone-modulo{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;flex:none;
   background:rgba(255,255,255,.92);color:#101c33;box-shadow:0 0 26px 10px rgba(255,255,255,.35),0 6px 16px rgba(28,52,92,.06)}
 :root[data-tema="escuro"] .icone-modulo,
-:root[data-tema="espresso"] .icone-modulo{background:rgba(255,255,255,.08);color:var(--texto);box-shadow:none;border:1px solid rgba(255,255,255,.08)}
+:root[data-tema="espresso"] .icone-modulo,
+:root[data-tema="crimson"] .icone-modulo,
+:root[data-tema="obsidian"] .icone-modulo{background:rgba(255,255,255,.08);color:var(--texto);box-shadow:none;border:1px solid var(--vidro-borda)}
 .linha{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .linha.entre{justify-content:space-between}
 .coluna{display:flex;flex-direction:column;gap:12px}
@@ -146,7 +148,9 @@ select.entrada{appearance:none;background-image:linear-gradient(45deg,transparen
 .modal{width:min(640px,100%);max-height:calc(100vh - 40px);overflow:auto;border-radius:28px;padding:26px;animation:subir .26s cubic-bezier(.2,.75,.28,1)}
 :root[data-tema="escuro"] .modal{background:linear-gradient(135deg,rgba(20,30,52,.92),rgba(10,18,34,.92))}
 :root[data-tema="espresso"] .modal{background:linear-gradient(180deg,rgba(28,24,21,.96) 0%,rgba(17,14,12,.98) 100%);border:1px solid rgba(255,255,255,.12);box-shadow:0 28px 70px rgba(0,0,0,.75)}
-:root:not([data-tema="escuro"]):not([data-tema="espresso"]) .modal{background:linear-gradient(135deg,rgba(255,255,255,.90),rgba(255,255,255,.78))}
+:root[data-tema="crimson"] .modal{background:rgba(21,15,16,.95);backdrop-filter:blur(40px);border:1px solid rgba(239,68,68,.28);box-shadow:0 24px 64px -8px rgba(0,0,0,.9),0 0 30px rgba(225,29,72,.15)}
+:root[data-tema="obsidian"] .modal{background:rgba(18,20,28,.95);backdrop-filter:blur(24px);border:1px solid rgba(6,182,212,.25);border-radius:12px;box-shadow:0 24px 64px -8px rgba(0,0,0,.9),0 0 24px rgba(16,185,129,.12)}
+:root:not([data-tema="escuro"]):not([data-tema="espresso"]):not([data-tema="crimson"]):not([data-tema="obsidian"]) .modal{background:linear-gradient(135deg,rgba(255,255,255,.90),rgba(255,255,255,.78))}
 .modal-topo{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
 .modal-rodape{display:flex;justify-content:flex-end;gap:10px;margin-top:22px;flex-wrap:wrap}
 @keyframes surgir{from{opacity:0}}
@@ -273,14 +277,14 @@ select.entrada{appearance:none;background-image:linear-gradient(45deg,transparen
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 32px 90px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-:root:not([data-tema="espresso"]) .dashboard-shell {
+:root:not([data-tema="espresso"]):not([data-tema="crimson"]):not([data-tema="obsidian"]) .dashboard-shell {
   background: none;
   border: 0;
   box-shadow: none;
   border-radius: 0;
   max-width: none;
 }
-:root:not([data-tema="espresso"]) .espresso-wrap { padding: 0; display: block; }
+:root:not([data-tema="espresso"]):not([data-tema="crimson"]):not([data-tema="obsidian"]) .espresso-wrap { padding: 0; display: block; }
 
 /* Sidebar Vertical Esquerda */
 .sidebar-espresso {
@@ -477,4 +481,197 @@ select.entrada{appearance:none;background-image:linear-gradient(45deg,transparen
   .sidebar-espresso { display: none; }
   .espresso-main { padding: 14px 14px 140px; }
   .espresso-subgrid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ============================================================================
+   TEMA 2: CRIMSON GLASS FINTECH (Stitch DESIGN.md)
+   ============================================================================ */
+:root[data-tema="crimson"] body {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(225, 29, 72, 0.14) 0%, transparent 58%),
+    radial-gradient(circle at 85% 28%, rgba(239, 68, 68, 0.10) 0%, transparent 45%),
+    #0d0b0b;
+  background-attachment: fixed;
+}
+:root[data-tema="crimson"] h1,
+:root[data-tema="crimson"] h2,
+:root[data-tema="crimson"] h3,
+:root[data-tema="crimson"] .titulo-tela,
+:root[data-tema="crimson"] .titulo-card {
+  font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
+}
+:root[data-tema="crimson"] .num {
+  font-family: 'JetBrains Mono', monospace;
+}
+:root[data-tema="crimson"] .dashboard-shell {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(225, 29, 72, 0.12) 0%, transparent 55%),
+    linear-gradient(160deg, #150f10 0%, #0d0b0b 65%, #181012 100%);
+  border: 1px solid rgba(239, 68, 68, 0.18);
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(255, 179, 182, 0.10);
+}
+:root[data-tema="crimson"] .sidebar-espresso {
+  background: rgba(19, 13, 14, 0.85);
+  border-right-color: rgba(239, 68, 68, 0.15);
+}
+:root[data-tema="crimson"] .sidebar-nav-btn.ativo {
+  background: linear-gradient(135deg, #ef4444 0%, #e11d48 100%);
+  box-shadow: 0 6px 20px rgba(225, 29, 72, 0.45);
+}
+:root[data-tema="crimson"] .espresso-search,
+:root[data-tema="crimson"] .espresso-icon-btn {
+  background: rgba(21, 15, 16, 0.78);
+  border-color: rgba(239, 68, 68, 0.18);
+}
+:root[data-tema="crimson"] .espresso-search:focus-within {
+  border-color: #e11d48;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.15);
+}
+:root[data-tema="crimson"] .vidro-painel,
+:root[data-tema="crimson"] .fintech-card {
+  background: rgba(21, 15, 16, 0.68);
+  border: 1px solid rgba(239, 68, 68, 0.16);
+  box-shadow: 0 12px 32px -4px rgba(0, 0, 0, 0.72), 0 0 18px rgba(239, 68, 68, 0.06);
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+}
+:root[data-tema="crimson"] .balance-card {
+  background:
+    radial-gradient(ellipse at 35% 0%, rgba(225, 29, 72, 0.22) 0%, transparent 62%),
+    rgba(21, 15, 16, 0.78);
+  border: 1px solid rgba(239, 68, 68, 0.22);
+}
+:root[data-tema="crimson"] .promo-card {
+  background:
+    radial-gradient(circle at 88% 12%, rgba(225, 29, 72, 0.78) 0%, rgba(136, 19, 55, 0.55) 40%, rgba(21, 15, 16, 0.96) 78%),
+    #150f10;
+  border: 1px solid rgba(255, 179, 182, 0.20);
+}
+:root[data-tema="crimson"] .right-wallet-card {
+  background:
+    radial-gradient(circle at 55% 8%, rgba(225, 29, 72, 0.45) 0%, rgba(136, 19, 55, 0.22) 40%, rgba(19, 13, 14, 0.96) 75%),
+    #130d0e;
+  border: 1px solid rgba(239, 68, 68, 0.18);
+}
+:root[data-tema="crimson"] .card-tier-top {
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.75) 0%, rgba(136, 19, 55, 0.85) 100%);
+  border-color: rgba(255, 179, 182, 0.25);
+}
+:root[data-tema="crimson"] .card-tier-mid {
+  background: linear-gradient(135deg, rgba(92, 32, 42, 0.92) 0%, rgba(45, 18, 22, 0.96) 100%);
+  border-color: rgba(239, 68, 68, 0.22);
+}
+:root[data-tema="crimson"] .card-tier-front {
+  background:
+    radial-gradient(circle at 100% 10%, rgba(225, 29, 72, 0.42) 0%, transparent 55%),
+    linear-gradient(135deg, #2b171a 0%, #160e10 55%, #4a121f 100%);
+  border-color: rgba(255, 179, 182, 0.20);
+}
+:root[data-tema="crimson"] .btn-primario {
+  background: linear-gradient(135deg, #ef4444 0%, #e11d48 100%);
+  color: #fcfaf8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 20px rgba(225, 29, 72, 0.38);
+}
+
+/* ============================================================================
+   TEMA 3: OBSIDIAN HUD (Stitch DESIGN.md)
+   ============================================================================ */
+:root[data-tema="obsidian"] body {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(16, 185, 129, 0.10) 0%, transparent 45%),
+    radial-gradient(circle at 85% 18%, rgba(139, 92, 246, 0.12) 0%, transparent 45%),
+    radial-gradient(circle at 60% 90%, rgba(6, 182, 212, 0.08) 0%, transparent 45%),
+    #090A0F;
+  background-attachment: fixed;
+}
+:root[data-tema="obsidian"] .num {
+  font-family: 'JetBrains Mono', monospace;
+}
+:root[data-tema="obsidian"] .dashboard-shell {
+  background:
+    radial-gradient(circle at 20% 8%, rgba(16, 185, 129, 0.10) 0%, transparent 42%),
+    radial-gradient(circle at 85% 20%, rgba(139, 92, 246, 0.12) 0%, transparent 46%),
+    linear-gradient(160deg, #0d0e13 0%, #090A0F 60%, #12141C 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.90), inset 0 1px 0 rgba(6, 182, 212, 0.12);
+}
+:root[data-tema="obsidian"] .sidebar-espresso {
+  background: rgba(13, 14, 19, 0.88);
+  border-right-color: rgba(255, 255, 255, 0.07);
+}
+:root[data-tema="obsidian"] .sidebar-nav-btn {
+  border-radius: 8px;
+}
+:root[data-tema="obsidian"] .sidebar-nav-btn.ativo {
+  background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+  color: #002113;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.40);
+}
+:root[data-tema="obsidian"] .espresso-search,
+:root[data-tema="obsidian"] .espresso-icon-btn {
+  background: rgba(14, 16, 23, 0.88);
+  border-color: rgba(255, 255, 255, 0.10);
+  border-radius: 10px;
+}
+:root[data-tema="obsidian"] .espresso-search:focus-within {
+  border-color: #06B6D4;
+  box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.20);
+}
+:root[data-tema="obsidian"] .vidro-painel,
+:root[data-tema="obsidian"] .fintech-card,
+:root[data-tema="obsidian"] .balance-card,
+:root[data-tema="obsidian"] .right-wallet-card,
+:root[data-tema="obsidian"] .promo-card,
+:root[data-tema="obsidian"] .card {
+  border-radius: 12px;
+}
+:root[data-tema="obsidian"] .vidro-painel,
+:root[data-tema="obsidian"] .fintech-card {
+  background: rgba(18, 20, 28, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+:root[data-tema="obsidian"] .balance-card {
+  background:
+    radial-gradient(ellipse at 35% 0%, rgba(16, 185, 129, 0.18) 0%, transparent 62%),
+    rgba(18, 20, 28, 0.82);
+  border: 1px solid rgba(16, 185, 129, 0.18);
+}
+:root[data-tema="obsidian"] .promo-card {
+  background:
+    radial-gradient(circle at 88% 12%, rgba(139, 92, 246, 0.65) 0%, rgba(6, 182, 212, 0.25) 45%, rgba(18, 20, 28, 0.96) 80%),
+    #12141C;
+  border: 1px solid rgba(139, 92, 246, 0.28);
+}
+:root[data-tema="obsidian"] .right-wallet-card {
+  background:
+    radial-gradient(circle at 55% 8%, rgba(6, 182, 212, 0.35) 0%, rgba(139, 92, 246, 0.18) 42%, rgba(13, 14, 19, 0.96) 75%),
+    #0d0e13;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+:root[data-tema="obsidian"] .card-tier-top {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.75) 0%, rgba(87, 27, 193, 0.88) 100%);
+  border-color: rgba(208, 188, 255, 0.25);
+  border-radius: 12px;
+}
+:root[data-tema="obsidian"] .card-tier-mid {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.45) 0%, rgba(18, 20, 28, 0.95) 100%);
+  border-color: rgba(76, 215, 246, 0.22);
+  border-radius: 12px;
+}
+:root[data-tema="obsidian"] .card-tier-front {
+  background:
+    radial-gradient(circle at 100% 10%, rgba(16, 185, 129, 0.38) 0%, transparent 55%),
+    linear-gradient(135deg, #1b1e2b 0%, #12141c 55%, #0a2e22 100%);
+  border-color: rgba(16, 185, 129, 0.28);
+  border-radius: 12px;
+}
+:root[data-tema="obsidian"] .btn-primario {
+  background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+  color: #002113;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 6px 20px rgba(16, 185, 129, 0.32);
 }

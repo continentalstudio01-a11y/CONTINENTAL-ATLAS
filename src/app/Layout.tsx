@@ -55,7 +55,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const navegar = useNavigate();
   const cfg = useConfig();
   const { tema } = usePreferencias();
-  const isEspresso = tema === 'espresso';
+  const isEspresso = tema === 'espresso' || tema === 'crimson' || tema === 'obsidian';
 
   const principais = SECOES.filter((sec) => sec.principal);
   const ir = (rota: string) => { setNovo(false); setMais(false); setBuscaAberta(false); setBusca(''); navegar(rota); };
@@ -95,7 +95,9 @@ export function Layout({ children }: { children: ReactNode }) {
   };
 
   const alternarTemaRapido = () => {
-    definirTema(isEspresso ? 'claro' : 'espresso');
+    if (tema === 'espresso') definirTema('crimson');
+    else if (tema === 'crimson') definirTema('obsidian');
+    else definirTema('espresso');
   };
 
   return (
@@ -241,10 +243,10 @@ export function Layout({ children }: { children: ReactNode }) {
                       fontSize: 11,
                       padding: '4px 10px',
                       borderRadius: 999,
-                      background: 'rgba(232,108,37,0.16)',
-                      color: '#f47d36',
+                      background: 'color-mix(in srgb, var(--primario) 16%, transparent)',
+                      color: 'var(--destaque)',
                       fontWeight: 700,
-                      border: '1px solid rgba(232,108,37,0.32)',
+                      border: '1px solid color-mix(in srgb, var(--primario) 35%, transparent)',
                     }}
                   >
                     v{VERSAO_SISTEMA}
@@ -261,14 +263,14 @@ export function Layout({ children }: { children: ReactNode }) {
                   </button>
 
                   <Link to="/notificacoes" className="espresso-icon-btn" title="Notificações">
-                    <span style={{ position: 'absolute', top: 9, right: 9, width: 7, height: 7, borderRadius: '50%', background: '#e86c25' }} />
+                    <span style={{ position: 'absolute', top: 9, right: 9, width: 7, height: 7, borderRadius: '50%', background: 'var(--primario)' }} />
                     <Bell size={15} />
                   </Link>
 
                   <button
                     className="espresso-icon-btn"
                     onClick={alternarTemaRapido}
-                    title="Alternar tema (Espresso / Claro)"
+                    title="Alternar estilo (Espresso / Crimson / Obsidian)"
                   >
                     <Moon size={15} />
                   </button>
@@ -281,12 +283,12 @@ export function Layout({ children }: { children: ReactNode }) {
                       padding: '0 18px',
                       borderRadius: 999,
                       border: 0,
-                      background: 'linear-gradient(90deg, #ea732b 0%, #d45d1a 100%)',
-                      color: '#fff',
+                      background: 'var(--primario)',
+                      color: 'var(--primario-texto)',
                       fontWeight: 600,
                       fontSize: 13,
                       cursor: 'pointer',
-                      boxShadow: '0 8px 20px rgba(232, 108, 37, 0.35)',
+                      boxShadow: '0 8px 20px color-mix(in srgb, var(--primario) 35%, transparent)',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 6,

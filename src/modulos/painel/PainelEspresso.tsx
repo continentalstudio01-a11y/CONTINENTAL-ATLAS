@@ -7,6 +7,7 @@ import type { Categoria, Cliente, Cobranca, Evento, Lancamento, Lead, Meta, Tare
 import type { AlertaInteligente } from '../../lib/inteligente';
 
 interface Props {
+  tema?: 'espresso' | 'crimson' | 'obsidian';
   nome?: string;
   dataExtensa: string;
   clientes: Cliente[];
@@ -37,6 +38,7 @@ function ultimosMeses(qtd: number): { key: string; label: string }[] {
 }
 
 export function PainelEspresso({
+  tema = 'espresso',
   nome,
   dataExtensa,
   clientes,
@@ -83,6 +85,10 @@ export function PainelEspresso({
       return { ...p, x: Math.round(x), y: Math.round(Math.max(24, Math.min(180, y))) };
     });
   }, [lancs, periodo, fatMes]);
+
+  const corLinha = tema === 'crimson' ? '#ef4444' : tema === 'obsidian' ? '#10B981' : '#e07432';
+  const corTopoArea = tema === 'crimson' ? '#e11d48' : tema === 'obsidian' ? '#10B981' : '#d96b27';
+  const corMeioArea = tema === 'crimson' ? '#881337' : tema === 'obsidian' ? '#06B6D4' : '#8a3c12';
 
   const pontoAtivoIdx = idxPontoAtivo !== null && idxPontoAtivo < serieArea.length ? idxPontoAtivo : Math.max(0, serieArea.length - 1);
   const pontoAtivo = serieArea[pontoAtivoIdx] || { x: 440, y: 90, label: 'Atual', val: fatMes, key: mesAtual };
@@ -281,8 +287,8 @@ export function PainelEspresso({
               <svg viewBox="0 0 760 215" style={{ width: '100%', height: '100%', overflow: 'visible' }} preserveAspectRatio="none">
                 <defs>
                   <linearGradient id="areaCopperAtlas" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#d96b27" stopOpacity="0.58" />
-                    <stop offset="65%" stopColor="#8a3c12" stopOpacity="0.20" />
+                    <stop offset="0%" stopColor={corTopoArea} stopOpacity="0.58" />
+                    <stop offset="65%" stopColor={corMeioArea} stopOpacity="0.20" />
                     <stop offset="100%" stopColor="#14110f" stopOpacity="0.0" />
                   </linearGradient>
                 </defs>
@@ -292,11 +298,11 @@ export function PainelEspresso({
                 ))}
 
                 {areaPath && <path d={areaPath} fill="url(#areaCopperAtlas)" />}
-                {linePath && <path d={linePath} fill="none" stroke="#e07432" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
+                {linePath && <path d={linePath} fill="none" stroke={corLinha} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
 
                 <line x1={pontoAtivo.x} y1={pontoAtivo.y + 6} x2={pontoAtivo.x} y2="190" stroke="rgba(255,255,255,0.22)" strokeDasharray="3 3" />
                 <circle cx={pontoAtivo.x} cy={pontoAtivo.y} r="11" fill="rgba(255,255,255,0.22)" />
-                <circle cx={pontoAtivo.x} cy={pontoAtivo.y} r="5" fill="#fff" stroke="#e86c25" strokeWidth="2" />
+                <circle cx={pontoAtivo.x} cy={pontoAtivo.y} r="5" fill="#fff" stroke={corLinha} strokeWidth="2" />
 
                 {serieArea.map((pt, i) => (
                   <circle

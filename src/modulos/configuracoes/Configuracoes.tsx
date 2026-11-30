@@ -272,8 +272,13 @@ function Pix() {
   );
 }
 
+const ESTILOS_STITCH: { id: Tema; nome: string; sub: string; fundo: string; primario: string; secundario: string; texto: string }[] = [
+  { id: 'espresso', nome: 'Espresso & Copper', sub: 'Dark Fintech · Cobre & Esmeralda', fundo: '#151210', primario: '#e86c25', secundario: '#22c55e', texto: '#f5f5f4' },
+  { id: 'crimson', nome: 'Crimson Glass Fintech', sub: 'Smoked Glass · Rubi & Carmim', fundo: '#181213', primario: '#e11d48', secundario: '#ef4444', texto: '#fcfaf8' },
+  { id: 'obsidian', nome: 'Obsidian HUD', sub: 'Cyber HUD · Esmeralda, Violeta & Ciano', fundo: '#090A0F', primario: '#10B981', secundario: '#8B5CF6', texto: '#e3e1e9' },
+];
+
 const TEMAS: { id: Tema; nome: string; fundo: string; primario: string }[] = [
-  { id: 'espresso', nome: 'Espresso Cobre', fundo: '#151210', primario: '#e86c25' },
   { id: 'claro', nome: 'Claro', fundo: '#E6EDF6', primario: '#0F1B31' },
   { id: 'escuro', nome: 'Escuro', fundo: '#060D1C', primario: '#E6EDF6' },
   { id: 'azul', nome: 'Azul', fundo: '#D7E6FB', primario: '#0B3A8C' },
@@ -287,16 +292,54 @@ function Aparencia() {
 
   return (
     <div className="coluna" style={{ gap: 18 }}>
-      <Card titulo="Tema">
+      <Card titulo="Estilos de Design Executivos (Stitch)" acao={<Chip cor="destaque">3 Novos Estilos</Chip>}>
+        <div className="grade grade-3">
+          {ESTILOS_STITCH.map((t) => {
+            const ativo = tema === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => { definirTema(t.id); avisar(`Estilo "${t.nome}" aplicado!`); }}
+                className="card-medio"
+                style={{
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  background: t.fundo,
+                  color: t.texto,
+                  border: ativo ? `2px solid ${t.primario}` : '1px solid rgba(255,255,255,0.12)',
+                  boxShadow: ativo ? `0 0 22px ${t.primario}33` : 'none',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <span style={{ width: 22, height: 22, borderRadius: '50%', background: t.primario }} />
+                    <span style={{ width: 22, height: 22, borderRadius: '50%', background: t.secundario }} />
+                  </div>
+                  {ativo && <span style={{ fontSize: 11, fontWeight: 700, color: t.primario }}>● ATIVO</span>}
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>{t.nome}</div>
+                  <div style={{ fontSize: 12, opacity: 0.72, marginTop: 2 }}>{t.sub}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+
+      <Card titulo="Temas Clássicos">
         <div className="grade grade-4">
           {TEMAS.map((t) => (
-            <button key={t.id} onClick={() => definirTema(t.id)} className="card-medio" style={{ cursor: 'pointer', textAlign: 'left', background: t.fundo, color: t.primario, border: tema === t.id ? `2px solid ${t.primario}` : '1px solid var(--vidro-borda)' }}>
+            <button key={t.id} onClick={() => { definirTema(t.id); avisar(`Tema "${t.nome}" aplicado!`); }} className="card-medio" style={{ cursor: 'pointer', textAlign: 'left', background: t.fundo, color: t.primario, border: tema === t.id ? `2px solid ${t.primario}` : '1px solid var(--vidro-borda)' }}>
               <span style={{ display: 'block', width: 34, height: 34, borderRadius: '50%', background: t.primario, marginBottom: 26 }} />
               <span style={{ fontWeight: 500 }}>{t.nome}</span>
             </button>
           ))}
         </div>
-        <p className="pequeno secundario" style={{ marginTop: 12 }}>O tema fica salvo neste aparelho.</p>
+        <p className="pequeno secundario" style={{ marginTop: 12 }}>O estilo escolhido fica salvo automaticamente neste aparelho.</p>
       </Card>
 
       <Card titulo="Corretor de Texto & Ortografia">
