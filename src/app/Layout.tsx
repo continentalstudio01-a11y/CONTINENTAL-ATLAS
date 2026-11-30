@@ -10,6 +10,13 @@ import { Botao, Modal, Chip } from '../componentes/ui';
 import { useConfig, useStatusSync, usePreferencias, definirTema } from '../lib/hooks';
 import { VERSAO_SISTEMA, DATA_VERSAO } from '../lib/versao';
 import { sincronizar } from '../lib/sync';
+import {
+  EVENTO_NOTIFS,
+  carregarConfigNotifs,
+  contarNaoLidas,
+  verificarNotificacoesAgora,
+  type NotificacaoItem,
+} from '../lib/notificacoes';
 
 function Logo({ espresso }: { espresso?: boolean }) {
   const cfg = useConfig();
@@ -52,6 +59,8 @@ export function Layout({ children }: { children: ReactNode }) {
   const [buscaAberta, setBuscaAberta] = useState(false);
   const [modalInstalar, setModalInstalar] = useState(false);
   const [promptInstalar, setPromptInstalar] = useState<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null);
+  const [naoLidas, setNaoLidas] = useState(() => contarNaoLidas());
+  const [toastNotif, setToastNotif] = useState<NotificacaoItem | null>(null);
   const inputBuscaRef = useRef<HTMLInputElement>(null);
 
   const navegar = useNavigate();
@@ -77,7 +86,32 @@ export function Layout({ children }: { children: ReactNode }) {
       setPromptInstalar(e as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> });
     };
     window.addEventListener('beforeinstallprompt', onPrompt);
-    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+
+    // Monitoramento de notificações em tempo real (a cada 30s)
+    const checar = () => {
+      if (carregarConfigNotifs().tempoReal) {
+        verificarNotificacoesAgora().catch(() => {});
+      }
+    };
+    checar();
+    const intervalo = setInterval(checar, 30000);
+    const onAtualizaNotifs = () => setNaoLidas(contarNaoLidas());
+    const onNovaNotif = (ev: Event) => {
+      const lista = (ev as CustomEvent<NotificacaoItem[]>).detail;
+      if (lista && lista[0]) {
+        setToastNotif(lista[0]);
+        setTimeout(() => setToastNotif(null), 6500);
+      }
+    };
+    window.addEventListener(EVENTO_NOTIFS, onAtualizaNotifs);
+    window.addEventListener('atlas:nova-notificacao', onNovaNotif);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      clearInterval(intervalo);
+      window.removeEventListener(EVENTO_NOTIFS, onAtualizaNotifs);
+      window.removeEventListener('atlas:nova-notificacao', onNovaNotif);
+    };
   }, []);
 
   const instalarNoCelular = async () => {
@@ -177,7 +211,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   className={({ isActive }) => `sidebar-nav-btn ${isActive ? 'ativo' : ''}`}
                   title="Notificações"
                 >
-                  <span style={{ position: 'absolute', top: 8, right: 8, width: 7, height: 7, borderRadius: '50%', background: '#e86c25' }} />
+                  {naoLidas > 0 && <span style={{ position: 'absolute', top: 7, right: 7, width: 8, height: 8, borderRadius: '50%', background: 'var(--primario)' }} />}
                   <Bell size={18} strokeWidth={1.9} />
                 </NavLink>
                 <NavLink
@@ -282,7 +316,27 @@ export function Layout({ children }: { children: ReactNode }) {
                   </button>
 
                   <Link to="/notificacoes" className="espresso-icon-btn" title="Notificações">
-                    <span style={{ position: 'absolute', top: 9, right: 9, width: 7, height: 7, borderRadius: '50%', background: 'var(--primario)' }} />
+                    {naoLidas > 0 && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: -4,
+                          right: -4,
+                          minWidth: 17,
+                          height: 17,
+                          padding: '0 4px',
+                          borderRadius: 999,
+                          background: 'var(--primario)',
+                          color: 'var(--primario-texto)',
+                          fontSize: 10,
+                          fontWeight: 800,
+                          display: 'grid',
+                          placeItems: 'center',
+                        }}
+                      >
+                        {naoLidas > 99 ? '99+' : naoLidas}
+                      </span>
+                    )}
                     <Bell size={15} />
                   </Link>
 
@@ -474,6 +528,45 @@ export function Layout({ children }: { children: ReactNode }) {
           <button className="item" onClick={() => ir('/financeiro?novo=1')}><CircleDollarSign size={20} strokeWidth={1.7} /><span className="titulo">Novo lançamento</span></button>
         </div>
       </Modal>
+
+      {toastNotif && (
+        <div
+          onClick={() => {
+            const dest = toastNotif.link;
+            setToastNotif(null);
+            if (dest.startsWith('http')) window.open(dest, '_blank', 'noopener,noreferrer');
+            else navegar(dest);
+          }}
+          className="fintech-card"
+          style={{
+            position: 'fixed',
+            top: 20,
+            right: 20,
+            zIndex: 9999,
+            width: 'min(340px, calc(100vw - 32px))',
+            padding: '14px 16px',
+            borderRadius: 16,
+            border: '1px solid var(--primario)',
+            boxShadow: '0 18px 42px rgba(0,0,0,0.65)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 10,
+          }}
+        >
+          <Bell size={18} color="var(--primario)" style={{ flexShrink: 0, marginTop: 2 }} />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>{toastNotif.titulo}</div>
+            <div style={{ fontSize: 12, color: 'var(--texto-secundario)', marginTop: 2 }}>{toastNotif.corpo}</div>
+          </div>
+          <button
+            onClick={(e) => { e.stopPropagation(); setToastNotif(null); }}
+            style={{ background: 'none', border: 0, color: 'var(--texto-secundario)', cursor: 'pointer', fontSize: 14 }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </>
   );
 }
